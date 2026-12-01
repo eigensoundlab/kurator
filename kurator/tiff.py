@@ -408,6 +408,7 @@ def page_image(src, page: int, target: int | None, img=None) -> tuple[Image.Imag
 
     src: a path or bytes. Pillow first (the copy inside just big enough), tifffile when Pillow can't."""
     note: dict = {}
+    own = img is None                    # opened here: closed here too (Windows can't move an open file)
     try:
         if img is None:
             img = Image.open(io.BytesIO(src) if isinstance(src, (bytes, bytearray)) else src)
@@ -436,18 +437,23 @@ def page_image(src, page: int, target: int | None, img=None) -> tuple[Image.Imag
             if how:
                 note["display"] = how
             return pic, full, note
-        return img, full, note
+        return (img.copy() if own else img), full, note
     except TiffError:
         raise
     except (_UseTifffile, OSError, ValueError, SyntaxError, Image.DecompressionBombError) as e:
         if _tifffile() is None and "too many pixels" not in str(e):
             raise TiffError(f"Pillow can't read this TIFF ({e}); tifffile, which the installer adds, may") from None
+        if own and img is not None:
+            img.close()
         arr, full, info = read_tifffile(src, page, target)
         pic, how = display(_planar(arr))
         note.update(info)
         if how:
             note["display"] = how
         return pic, full, note
+    finally:
+        if own and img is not None:
+            img.close()
 
 
 def pages(path: str) -> dict:
