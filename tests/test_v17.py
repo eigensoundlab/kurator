@@ -252,11 +252,15 @@ def test_migration_from_schema_10(tmp_path):
     db = Database(str(tmp_path / "d"))
     db.cat.execute("DROP TABLE ph_summary")
     db.cat.execute("DROP TABLE project_hotkeys")      # (schema 11 -> 12, v0.18)
+    db.cat.execute("DROP TABLE checksums")            # (schema 12 -> 13, v0.20)
+    db.cat.execute("ALTER TABLE roots DROP COLUMN readonly")
     db.cat.execute("UPDATE settings SET value = '10' WHERE key = 'schema_version'")
     db2 = Database(str(tmp_path / "d"))
     assert db2.cat.execute("SELECT value FROM settings WHERE key = 'schema_version'").fetchone()[0] == str(SCHEMA_VERSION)
     cols = [r[1] for r in db2.cat.execute("PRAGMA table_info(ph_summary)")]
     assert cols[:2] == ["file_id", "mtime_ns"] and set(playhead_index.COLUMNS) <= set(cols)
+    assert "readonly" in [r[1] for r in db2.cat.execute("PRAGMA table_info(roots)")]
+    assert db2.cat.execute("SELECT count(*) FROM checksums").fetchone()[0] == 0
 
 
 # ---------------------------------------------------------------------------------- the command line

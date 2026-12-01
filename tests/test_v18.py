@@ -240,7 +240,9 @@ def test_project_hotkeys(env):
 def test_migration_from_schema_11(tmp_path):
     db = Database(str(tmp_path / "d"))
     db.cat.execute("DROP TABLE project_hotkeys")
+    db.cat.execute("DROP TABLE checksums")            # and 12 -> 13 (v0.20)
+    db.cat.execute("ALTER TABLE roots DROP COLUMN readonly")
     db.cat.execute("UPDATE settings SET value = '11' WHERE key = 'schema_version'")
     db2 = Database(str(tmp_path / "d"))
-    assert db2.cat.execute("SELECT value FROM settings WHERE key = 'schema_version'").fetchone()[0] == "12"
+    assert db2.cat.execute("SELECT value FROM settings WHERE key = 'schema_version'").fetchone()[0] == "13"
     assert [r[1] for r in db2.cat.execute("PRAGMA table_info(project_hotkeys)")] == ["project_id", "hotkey", "tag_id"]

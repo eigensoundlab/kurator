@@ -22,6 +22,7 @@ import { phEnabled, phGridPref, phOnBatch, phOnSetting } from './playhead.js';
 import { Projects } from './projects.js';
 import { openRenameDialog } from './renamedlg.js';
 import { openResampleDialog } from './resampledlg.js';
+import { openChecksumDialog, openListDialog } from './inventorydlg.js';
 import { openRulesDialog } from './rulesdlg.js';
 import { openSendMenu, openSlotEditor } from './senddlg.js';
 import { openSettingsDialog } from './settingsdlg.js';
@@ -654,6 +655,12 @@ class App {
   moveDialog(ids = this.tagTargets()) { openMoveDialog(this, ids); }
   copyDialog(ids = this.tagTargets()) { openCopyDialog(this, ids); }
   resampleDialog(ids = null) { openResampleDialog(this, ids); }
+  listDialog(ids = null) { openListDialog(this, ids); }
+  checksumDialog(mode, opts = {}) {
+    const ids = opts.ids || (this.selected.size ? this.items.ids.filter((id) => this.selected.has(id)) : this.tagTargets());
+    if (!ids.length && !opts.folder) { this.toast('Select some files first'); return; }
+    openChecksumDialog(this, mode, { ids: opts.folder ? [] : ids, folder: opts.folder || null });
+  }
 
   onCopied(r) {
     const extra = r.failed.length ? ` · ${r.failed.length} failed` : '';
@@ -717,6 +724,9 @@ class App {
       ['Send to a quick destination…', 'D', () => openSendMenu(this)],
       ['Quick destinations…', '', () => openSlotEditor(this)],
       ['Resample…', 'I', () => this.resampleDialog()],
+      ['List of files (CSV / JSON)…', '', () => this.listDialog()],
+      ['Record checksums', '', () => this.checksumDialog('record')],
+      ['Verify checksums', '', () => this.checksumDialog('verify')],
       ['Delete…', 'Del', () => this.deleteDialog()],
       ['Clean up duplicates…', '', () => (this.query.dupes ? openDupesDialog(this) : (this.setDupes(true), this.toast('These are the duplicates: Files ▾ → Clean up duplicates… again to remove copies'))) ],
     ];

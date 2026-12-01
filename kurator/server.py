@@ -21,7 +21,7 @@ from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import GZipMiddleware
 
-from . import __version__, apps, assets, backup, dates, fileops, playhead_index, plans, projects, rclone, rules, sessions, sfxlink, tags, xmp
+from . import __version__, apps, assets, backup, dates, fileops, inventory, playhead_index, plans, projects, rclone, rules, sessions, sfxlink, tags, xmp
 from . import similar as similar_mod
 from .sheets import SheetError
 from . import stacks as stacks_mod
@@ -302,6 +302,7 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
     @app.exception_handler(OpError)
     @app.exception_handler(apps.AppError)
     @app.exception_handler(sfxlink.LinkError)
+    @app.exception_handler(inventory.InventoryError)
     @app.exception_handler(sessions.ReceiveError)
     @app.exception_handler(TagError)
     @app.exception_handler(RuleError)
@@ -643,6 +644,7 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
             "SELECT model, text FROM captions WHERE file_id = ? ORDER BY created DESC", (item_id,))]
         from . import fileinfo
         out["info"] = fileinfo.get(db, item_id)
+        out["checksum"] = inventory.about_file(db, out["path"]) if out.get("path") else None
         return _json(out)
 
     @app.get("/api/info/options")
@@ -1158,6 +1160,57 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
                            ppu=ppu, pixel_art=bool(body.get("pixel_art")))
         fileops.remember_folder(db, str(body.get("dest") or ""))
         return _json({"files": files, **stats})
+
+    # -- lists of files and SHA-256 checksums (inventory.py) ----------------------------
+    lister = inventory.InventoryJob(db)
+
+    def _ids(body: dict) -> list[int]:
+        try:
+            return [int(i) for i in body.get("ids") or []][:500_000]
+        except (TypeError, ValueError):
+            raise HTTPException(400, "bad ids") from None
+
+    @app.post("/api/inventory/export")
+    def inventory_export(body: dict):
+        """{ids, folder, name, format: csv|json, checksums, sums, keep, label} -> the job (it writes the list)."""
+        out = lister.export(_ids(body), str(body.get("folder") or ""), str(body.get("name") or "Kurator list"),
+                            str(body.get("format") or "csv"), bool(body.get("checksums")), bool(body.get("sums")),
+                            body.get("keep", True) is not False, {"view": str(body.get("label") or "")[:200]})
+        fileops.remember_folder(db, str(body.get("folder") or ""))
+        return _json(out)
+
+    @app.post("/api/inventory/record")
+    def inventory_record(body: dict):
+        return _json(lister.record_all(_ids(body)))
+
+    @app.post("/api/inventory/verify")
+    def inventory_verify(body: dict):
+        """{ids, folders}: the files of ids, and every checksum recorded in folders (also of files gone)."""
+        return _json(lister.verify(_ids(body), [str(f) for f in body.get("folders") or []][:50]))
+
+    @app.get("/api/inventory/job")
+    def inventory_job():
+        return _json(lister.state)
+
+    @app.post("/api/inventory/cancel")
+    def inventory_cancel():
+        lister.cancel()
+        return _json({"ok": True})
+
+    @app.post("/api/inventory/size")
+    def inventory_size(body: dict):
+        """How much reading checksums of these files means (bytes, files with a checksum already)."""
+        id_list = _ids(body)
+        total, n, have = 0, 0, 0
+        for i in range(0, len(id_list), 900):
+            part = id_list[i:i + 900]
+            q = ",".join("?" * len(part))
+            for size, has in db.cat.execute(f"SELECT f.size, c.path IS NOT NULL FROM files f LEFT JOIN checksums c ON c.path = f.path "
+                                            f"WHERE f.id IN ({q})", part):
+                total += size or 0
+                n += 1
+                have += 1 if has else 0
+        return _json({"files": n, "bytes": total, "recorded": have})
 
     # -- resampled copies --------------------------------------------------------------
     from . import resample as resample_mod

@@ -88,6 +88,12 @@ async function fileItems(app, ids) {
     { label: 'Rename…', key: 'F2', run: () => app.renameDialog() },
     { label: 'Resample…', key: 'I', disabled: !images, run: () => app.resampleDialog() },
     { label: n === 1 ? 'Regenerate preview' : `Regenerate ${fmtNum(n)} previews`, run: () => remake(app, ids) },
+    { label: 'List and checksums', items: [
+      { label: n === 1 ? 'List of this file…' : `List of the ${fmtNum(n)} files…`, run: () => app.listDialog(ids) },
+      '-',
+      { label: 'Record SHA-256 checksums', run: () => app.checksumDialog('record', { ids }) },
+      { label: 'Verify checksums', run: () => app.checksumDialog('verify', { ids }) },
+    ] },
     '-',
     { label: n === 1 ? 'Delete…' : `Delete${s}…`, key: 'Del', run: () => app.deleteDialog() },
   ];
@@ -206,6 +212,7 @@ function folderItems(app, path) {
     { label: `Copy ${here} here`, disabled: !n, run: async () => { try { app.onCopied(await api.copy({ ids: sel, dest: path, keep_tags: true })); } catch (e) { app.toast(e.message); } } },
     { label: `Move ${here} here`, disabled: !n, run: async () => { try { app.onMoved(await api.move({ ids: sel, dest: path })); } catch (e) { app.toast(e.message); } } },
     ...(inLib ? [{ label: 'New sounds in SFX Workbench…', run: () => sendToSfx(app, [], { dest: path }) }] : []),
+    ...(inLib ? [{ label: 'Verify checksums in this folder', run: () => app.checksumDialog('verify', { folder: path }) }] : []),
     '-',
     isRoot ? { label: 'Remove from library…', run: () => app.sidebar.removeRoot(path) }
       : inLib ? { label: 'In the library', disabled: true } : { label: 'Add to library', run: () => app.sidebar.addRoot(path) },
@@ -239,6 +246,7 @@ function gridItems(app) {
     '-',
     { label: 'New sounds in SFX Workbench…', run: () => sendToSfx(app, []) },
     { label: 'Recording plans…', run: () => openPlansDialog(app) },
+    { label: `List of the files in this view (${fmtNum(app.items.ids.length)})…`, disabled: !app.items.ids.length, run: () => app.listDialog(app.items.ids.slice()) },
     ...(f ? ['-', { label: `${REVEAL}: this folder`, run: () => api.revealFolder(f).catch((e) => app.toast(e.message)) }] : []),
   ];
 }

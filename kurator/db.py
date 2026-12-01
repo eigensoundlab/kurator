@@ -16,7 +16,7 @@ import time
 
 from .playhead_index import MIGRATION as _PH_MIGRATION
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 
 CATALOG_SCHEMA = """
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
@@ -242,6 +242,20 @@ MIGRATIONS = {
             tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
             PRIMARY KEY (project_id, hotkey)
         ) WITHOUT ROWID""",
+    ],
+    12: [
+        # SHA-256 checksums by path (inventory.py): recorded, verified later; also for files gone since
+        """CREATE TABLE checksums (
+            path TEXT PRIMARY KEY,
+            sha256 TEXT NOT NULL,
+            size INTEGER NOT NULL,
+            mtime_ns INTEGER NOT NULL,                  -- the file as it was when recorded
+            recorded REAL NOT NULL,
+            verified REAL,
+            result TEXT                                 -- the last check: ok | changed | missing
+        ) WITHOUT ROWID""",
+        # Read-only library folders: Kurator changes nothing in them (see readonly.py)
+        "ALTER TABLE roots ADD COLUMN readonly INTEGER NOT NULL DEFAULT 0",
     ],
 }
 

@@ -272,6 +272,7 @@ def plan_moves(db: Database, entries: list[dict], rows: dict | None = None, copy
 
 def _update_row(db: Database, fid: int, new_path: str, root_id: int | None) -> None:
     c = db.cat
+    old = c.execute("SELECT path FROM files WHERE id = ?", (fid,)).fetchone()
     # A stale row for the target path (file deleted outside, not rescanned yet) would clash.
     c.execute("DELETE FROM files WHERE path = ? AND id != ?", (new_path, fid))
     name = os.path.basename(new_path)
@@ -280,6 +281,9 @@ def _update_row(db: Database, fid: int, new_path: str, root_id: int | None) -> N
         root_id = r["id"] if r else None
     c.execute("UPDATE files SET path=?, dir=?, name=?, ext=?, root_id=COALESCE(?, root_id) WHERE id=?",
               (new_path, os.path.dirname(new_path), name, os.path.splitext(name)[1].lower(), root_id, fid))
+    if old:
+        from .inventory import moved
+        moved(db, [(old[0], new_path)])                # its recorded checksum goes along
 
 
 def execute_moves(db: Database, scanner, moves: list[dict], root_id: int | None, kind: str = "move") -> dict:
@@ -913,6 +917,8 @@ def execute_renames(db: Database, scanner, items: list[dict], kind: str = "renam
                         name = os.path.basename(d["to"])
                         c.execute("UPDATE files SET path = ?, name = ?, ext = ? WHERE id = ?",
                                   (d["to"], name, os.path.splitext(name)[1].lower(), d["id"]))
+                    from .inventory import moved
+                    moved(db, [(d["from"], d["to"]) for d in done])   # recorded checksums go along
                     c.execute("COMMIT")
                 except Exception:
                     c.execute("ROLLBACK")
