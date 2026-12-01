@@ -90,6 +90,8 @@ class Material:
     color: tuple = (0.72, 0.74, 0.78, 1.0)     # base colour factor, sRGB 0..1 (+ alpha)
     emissive: tuple = (0.0, 0.0, 0.0)
     maps: dict = field(default_factory=dict)  # role -> TexRef (roles: ROLES)
+    metal: float | None = None               # metallic / roughness factors, when the file states them (glTF)
+    rough: float | None = None
 
 
 @dataclass

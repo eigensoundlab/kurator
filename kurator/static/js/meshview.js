@@ -26,6 +26,7 @@ in vec3 vPos; in vec3 vNrm; in vec2 vUV; in vec3 vCol; in float vCurv;
 uniform int uMode;          // 0 lit, 1 base colour, 2 normals, 3 UV checker, 4 clay, 5 single map, 6 matcap, 7 random colours
 uniform int uSmooth;
 uniform vec4 uColor; uniform vec3 uEmissive; uniform int uVCol;
+uniform float uMetalF, uRoughF;   // the material's factors (-1: not given)
 uniform int uHas[5];        // base, normal, emissive, occlusion, metal_rough
 uniform sampler2D uBase, uNormal, uEmis, uOcc, uMR, uMatcap;
 uniform vec3 uPartCol;      // mode 7: this part's colour
@@ -34,7 +35,17 @@ uniform int uShowMap;       // for mode 5: which sampler
 uniform float uNormalY;     // -1: OpenGL-style maps with glTF UVs (default), 1: DirectX-style
 uniform vec3 uLightDir[3]; uniform vec3 uLightCol[3];
 uniform vec3 uSky; uniform vec3 uGround; uniform float uExposure;
+uniform int uEnv; uniform sampler2D uEnvMap; uniform vec3 uSH[9]; uniform mat3 uToWorld;
+uniform float uEnvYaw, uEnvLod, uEnvScale;
 out vec4 o;
+const float PI = 3.14159265;
+vec3 envDir(vec3 v) { vec3 d = uToWorld * v; float c = cos(uEnvYaw), s = sin(uEnvYaw); return vec3(d.x * c - d.z * s, d.y, d.x * s + d.z * c); }
+vec2 envUV(vec3 d) { return vec2(atan(d.x, -d.z) / (2.0 * PI) + 0.5, 0.5 - asin(clamp(d.y, -1.0, 1.0)) / PI); }
+vec3 irradiance(vec3 n) {      // nine spherical harmonics of the HDRI (hdrdata.sh9), convolved with the cosine
+  return max(PI * 0.282095 * uSH[0] + 2.0 * PI / 3.0 * 0.488603 * (n.y * uSH[1] + n.z * uSH[2] + n.x * uSH[3])
+    + PI / 4.0 * (1.092548 * (n.x * n.y * uSH[4] + n.y * n.z * uSH[5] + n.x * n.z * uSH[7])
+                  + 0.315392 * (3.0 * n.z * n.z - 1.0) * uSH[6] + 0.546274 * (n.x * n.x - n.y * n.y) * uSH[8]), vec3(0.0));
+}
 
 vec3 toLin(vec3 c) { return pow(c, vec3(2.2)); }
 mat3 cotangentFrame(vec3 N, vec3 p, vec2 uv) {
@@ -85,12 +96,20 @@ void main() {
   if (uMode == 1) { o = vec4(pow(base * cav, vec3(1.0 / 2.2)), 1.0); return; }
   float rough = 0.6, metal = 0.0, occ = 1.0;
   if (uHas[4] == 1 && !plain) { vec3 mr = texture(uMR, vUV).rgb; rough = mr.g; metal = mr.b; }
+  if (!plain && uRoughF >= 0.0) rough = (uHas[4] == 1 ? rough : 1.0) * uRoughF;     // glTF: texture x factor
+  if (!plain && uMetalF >= 0.0) metal = (uHas[4] == 1 ? metal : 1.0) * uMetalF;
   if (uHas[3] == 1 && !plain) occ = texture(uOcc, vUV).r;
   vec3 V = normalize(-vPos);
   vec3 diffCol = base * (1.0 - metal);
   vec3 specCol = mix(vec3(0.04), base, metal);
   float shin = mix(256.0, 4.0, clamp(rough, 0.0, 1.0));
   vec3 col = mix(uGround, uSky, N.y * 0.5 + 0.5) * diffCol * occ;
+  if (uEnv == 1) {                                       // an HDRI from the library: light from every direction
+    vec3 Nw = envDir(N), Rw = envDir(reflect(-V, N));
+    float nv = max(dot(N, V), 0.0);
+    vec3 F = specCol + (max(vec3(1.0 - rough), specCol) - specCol) * pow(1.0 - nv, 5.0);
+    col = (irradiance(Nw) / PI * diffCol + textureLod(uEnvMap, envUV(Rw), clamp(rough, 0.0, 1.0) * uEnvLod).rgb * F) * occ * uEnvScale;
+  } else
   for (int i = 0; i < 3; i++) {
     vec3 L = normalize(uLightDir[i]);
     float nl = max(dot(N, L), 0.0);
@@ -167,6 +186,26 @@ const ROLE_SLOT = { base: 0, normal: 1, emissive: 2, occlusion: 3, metal_rough: 
 const ROLE_LABEL = { base: 'Base colour', normal: 'Normal', emissive: 'Emissive', occlusion: 'Occlusion', metal_rough: 'Metal / rough',
   roughness: 'Roughness', metallic: 'Metallic', opacity: 'Opacity', specular: 'Specular', height: 'Height' };
 // Lights in world space (key, fill, rim): direction, colour × intensity; sky and ground ambient
+const BG_VS = `#version 300 es
+in vec2 p; out vec2 q;
+void main() { q = p; gl_Position = vec4(p, 0.9999, 1.0); }`;
+const BG_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uEnvMap; uniform mat3 uToWorld; uniform float uEnvYaw, uLod, uScale, uTanY, uAspect;
+in vec2 q; out vec4 o;
+const float PI = 3.14159265;
+void main() {
+  vec3 d = uToWorld * normalize(vec3(q.x * uTanY * uAspect, q.y * uTanY, -1.0));
+  float c = cos(uEnvYaw), s = sin(uEnvYaw);
+  d = vec3(d.x * c - d.z * s, d.y, d.x * s + d.z * c);
+  vec3 col = textureLod(uEnvMap, vec2(atan(d.x, -d.z) / (2.0 * PI) + 0.5, 0.5 - asin(clamp(d.y, -1.0, 1.0)) / PI), uLod).rgb * uScale;
+  col = col / (1.0 + col * 0.15);
+  o = vec4(pow(col, vec3(1.0 / 2.2)), 1.0);
+}`;
+
+let hdriList = null;                  // the library's HDRIs, for the Lights menu (fetched once per page)
+export function forgetHdris() { hdriList = null; }
+
 export const LIGHTS = {
   studio: { name: 'Studio', dirs: [[-0.45, 0.75, 0.5], [0.7, 0.25, 0.55], [0.15, 0.45, -0.9]],
     cols: [[1.05, 1.0, 0.95], [0.32, 0.34, 0.38], [0.55, 0.55, 0.6]], sky: [0.34, 0.36, 0.4], ground: [0.16, 0.15, 0.14] },
@@ -218,8 +257,10 @@ export class MeshView {
     this.texs = [];
     const P = prefs.get('mesh', {});
     this.mode = P.mode || 'lit';
-    this.lights = LIGHTS[P.lights] ? P.lights : 'studio';
+    this.lights = LIGHTS[P.lights] || /^hdri:\d+$/.test(P.lights || '') ? P.lights : 'studio';
     this.lightYaw = 0;
+    this.envBehind = P.behind !== false;
+    this.env = null;                     // {id, name, levels, sh, mean} of the HDRI lighting the model
     this.smoothPref = P.smooth ?? null;   // null: from the file (smooth when it has normals)
     this.dxNormals = !!P.dx;
     this.matcap = MATCAPS[P.matcap] ? P.matcap : 'clay';
@@ -232,7 +273,47 @@ export class MeshView {
     this.ro.observe(this.canvas);
   }
 
-  savePrefs() { prefs.set('mesh', { mode: this.mode, lights: this.lights, smooth: this.smoothPref, dx: this.dxNormals, matcap: this.matcap, cavity: this.cavity }); }
+  savePrefs() { prefs.set('mesh', { mode: this.mode, lights: this.lights, smooth: this.smoothPref, dx: this.dxNormals, matcap: this.matcap, cavity: this.cavity, behind: this.envBehind }); }
+
+  /** An HDRI from the library as the light (and, if wanted, the background). */
+  async loadEnv(id) {
+    if (this.env?.id === id || this.envLoading === id) return;
+    this.envLoading = id;
+    try {
+      const r = await fetch(`/api/items/${id}/env`);
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+      const buf = await r.arrayBuffer();
+      const dv = new DataView(buf);
+      if (dv.getUint32(0, true) !== 0x564e454b) throw new Error('bad environment data');   // 'KENV'
+      const hl = dv.getUint32(4, true);
+      const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, hl)));
+      if (this.envLoading !== id) return;
+      const gl = this.gl;
+      gl.bindTexture(gl.TEXTURE_2D, this.envTex);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 2);
+      let off = 8 + hl;
+      head.levels.forEach(([w, h], k) => {
+        gl.texImage2D(gl.TEXTURE_2D, k, gl.RGB16F, w, h, 0, gl.RGB, gl.HALF_FLOAT, new Uint16Array(buf, off, w * h * 3));
+        off += w * h * 6;
+      });
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);                // back to the default for the model's textures
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, head.levels.length - 1);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      this.env = { id, levels: head.levels, sh: head.sh.flat(), mean: head.mean || 1, sun: head.hdri?.sun };
+      if (this.env.sun && !this.envTurned) this.lightYaw = 0;
+    } catch (e) {
+      this.env = null;
+      this.onEnvError?.(e);
+      if (this.lights === `hdri:${id}`) this.lights = 'studio';
+    } finally {
+      if (this.envLoading === id) this.envLoading = null;
+    }
+    this.draw();
+    this.onChange();
+  }
 
   initGL() {
     const gl = this.gl;
@@ -251,9 +332,25 @@ export class MeshView {
     const U = (n) => gl.getUniformLocation(p, n);
     this.loc = { pos: gl.getAttribLocation(p, 'aPos'), nrm: gl.getAttribLocation(p, 'aNrm'), uv: gl.getAttribLocation(p, 'aUV'),
       col: gl.getAttribLocation(p, 'aCol'), curv: gl.getAttribLocation(p, 'aCurv'), view: U('uView'), proj: U('uProj'), mode: U('uMode'), smooth: U('uSmooth'),
-      color: U('uColor'), emissive: U('uEmissive'), vcol: U('uVCol'), has: U('uHas'), showMap: U('uShowMap'), normalY: U('uNormalY'),
+      color: U('uColor'), emissive: U('uEmissive'), metalF: U('uMetalF'), roughF: U('uRoughF'), vcol: U('uVCol'), has: U('uHas'), showMap: U('uShowMap'), normalY: U('uNormalY'),
       lightDir: U('uLightDir'), lightCol: U('uLightCol'), sky: U('uSky'), ground: U('uGround'), exposure: U('uExposure'),
-      samplers: ['uBase', 'uNormal', 'uEmis', 'uOcc', 'uMR', 'uMatcap'].map(U), partCol: U('uPartCol'), cavity: U('uCavity'), radius: U('uRadius') };
+      samplers: ['uBase', 'uNormal', 'uEmis', 'uOcc', 'uMR', 'uMatcap'].map(U), partCol: U('uPartCol'), cavity: U('uCavity'), radius: U('uRadius'),
+      env: U('uEnv'), envMap: U('uEnvMap'), sh: U('uSH'), toWorld: U('uToWorld'), envYaw: U('uEnvYaw'), envLod: U('uEnvLod'), envScale: U('uEnvScale') };
+    const bp = gl.createProgram();
+    gl.attachShader(bp, sh(gl.VERTEX_SHADER, BG_VS));
+    gl.attachShader(bp, sh(gl.FRAGMENT_SHADER, BG_FS));
+    gl.linkProgram(bp);
+    if (!gl.getProgramParameter(bp, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(bp));
+    const B = (n) => gl.getUniformLocation(bp, n);
+    this.bg = { prog: bp, p: gl.getAttribLocation(bp, 'p'), map: B('uEnvMap'), toWorld: B('uToWorld'), yaw: B('uEnvYaw'), lod: B('uLod'),
+      scale: B('uScale'), tanY: B('uTanY'), aspect: B('uAspect'), vao: gl.createVertexArray(), buf: gl.createBuffer() };
+    gl.bindVertexArray(this.bg.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.bg.buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(this.bg.p);
+    gl.vertexAttribPointer(this.bg.p, 2, gl.FLOAT, false, 0, 0);
+    gl.bindVertexArray(null);
+    this.envTex = gl.createTexture();
     this.vao = gl.createVertexArray();
     this.bufs = { pos: gl.createBuffer(), nrm: gl.createBuffer(), uv: gl.createBuffer(), col: gl.createBuffer(), idx: gl.createBuffer(), curv: gl.createBuffer() };
     this.white = gl.createTexture();
@@ -465,6 +562,7 @@ export class MeshView {
     if (opts.mode) { this.mode = opts.mode; this.showMap = null; }
     if (opts.showMap !== undefined) { this.showMap = opts.showMap; }
     if (opts.lights) this.lights = opts.lights;
+    if (opts.behind != null) this.envBehind = opts.behind;
     if (opts.smooth != null) { this.smooth = opts.smooth; this.smoothPref = opts.smooth; }
     if (opts.dx != null) this.dxNormals = opts.dx;
     if (opts.matcap && MATCAPS[opts.matcap]) { this.matcap = opts.matcap; if (!opts.mode) { this.mode = 'matcap'; this.showMap = null; } }
@@ -482,9 +580,9 @@ export class MeshView {
   }
 
   cycleLights() {
-    const keys = Object.keys(LIGHTS);
+    const keys = [...Object.keys(LIGHTS), ...(hdriList || []).map((h) => `hdri:${h.id}`)];
     this.set({ lights: keys[(keys.indexOf(this.lights) + 1) % keys.length] });
-    return LIGHTS[this.lights].name;
+    return LIGHTS[this.lights]?.name || (hdriList || []).find((h) => `hdri:${h.id}` === this.lights)?.name || 'HDRI';
   }
 
   draw() {
@@ -502,16 +600,46 @@ export class MeshView {
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     if (!this.n) return;
+    const hdri = /^hdri:(\d+)$/.exec(this.lights || '');
+    if (hdri && this.env?.id !== +hdri[1]) this.loadEnv(+hdri[1]);
+    const env = hdri && this.env?.id === +hdri[1] ? this.env : null;
+    const cam = mat.orbit(this.target, this.dist, this.yaw, this.pitch);
+    const toWorld = new Float32Array([...cam.x, ...cam.y, ...cam.z]);
+    const envScale = env ? 0.6 / env.mean : 1;
+    if (env && this.envBehind && this.mode !== 'matcap') {       // the HDRI behind the model, a little soft
+      const b = this.bg;
+      gl.disable(gl.DEPTH_TEST);
+      gl.useProgram(b.prog);
+      gl.activeTexture(gl.TEXTURE6);
+      gl.bindTexture(gl.TEXTURE_2D, this.envTex);
+      gl.uniform1i(b.map, 6);
+      gl.uniformMatrix3fv(b.toWorld, false, toWorld);
+      gl.uniform1f(b.yaw, this.lightYaw); gl.uniform1f(b.lod, 1.0); gl.uniform1f(b.scale, envScale);
+      gl.uniform1f(b.tanY, Math.tan((35 * Math.PI) / 360)); gl.uniform1f(b.aspect, w / h);
+      gl.bindVertexArray(b.vao);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.bindVertexArray(null);
+    }
     gl.enable(gl.DEPTH_TEST);
     gl.useProgram(this.prog);
     const L = this.loc;
-    const cam = mat.orbit(this.target, this.dist, this.yaw, this.pitch);
     this.cam = cam;
     const near = Math.max(this.dist - this.radius * 2, this.dist * 0.001);
     gl.uniformMatrix4fv(L.view, false, cam.m);
     gl.uniformMatrix4fv(L.proj, false, mat.persp((35 * Math.PI) / 180, w / h, near, this.dist + this.radius * 2));
+    gl.uniform1i(L.env, env ? 1 : 0);
+    gl.activeTexture(gl.TEXTURE6);
+    gl.bindTexture(gl.TEXTURE_2D, env ? this.envTex : this.white);
+    gl.uniform1i(L.envMap, 6);
+    if (env) {
+      gl.uniform3fv(L.sh, env.sh);
+      gl.uniformMatrix3fv(L.toWorld, false, toWorld);
+      gl.uniform1f(L.envYaw, this.lightYaw);
+      gl.uniform1f(L.envLod, env.levels.length - 1);
+      gl.uniform1f(L.envScale, envScale);
+    }
     // lights: world space (turned by Alt+drag), or fixed to the camera for the headlight
-    const preset = LIGHTS[this.lights];
+    const preset = LIGHTS[this.lights] || LIGHTS.studio;
     const cy = Math.cos(this.lightYaw), sy = Math.sin(this.lightYaw);
     const dirs = [], cols = [];
     for (let i = 0; i < 3; i++) {
@@ -555,6 +683,8 @@ export class MeshView {
       gl.uniform4f(L.color, c[0], c[1], c[2], c[3] ?? 1);
       const e = m?.emissive || [0, 0, 0];
       gl.uniform3f(L.emissive, e[0], e[1], e[2]);
+      gl.uniform1f(L.metalF, m?.metal ?? -1);
+      gl.uniform1f(L.roughF, m?.rough ?? -1);
       gl.uniform3fv(L.partCol, partColour(gi));
       gl.drawElements(gl.TRIANGLES, g.count * 3, gl.UNSIGNED_INT, g.start * 12);
     });
@@ -589,7 +719,11 @@ export class MeshView {
         el('div', { class: 'mv-row' },
           sel(VIEW_MODES, this.mode, (v) => this.set({ mode: v })),
           this.mode === 'matcap' ? sel(Object.entries(MATCAPS).map(([k, m]) => [k, m.name]), this.matcap, (v) => this.set({ matcap: v }))
-            : sel(Object.entries(LIGHTS).map(([k, l]) => [k, l.name]), this.lights, (v) => this.set({ lights: v }))),
+            : this.lightsSelect()),
+        /^hdri:/.test(this.lights) && this.mode !== 'matcap' ? el('div', { class: 'mv-row' },
+          el('label', { class: 'chk', title: 'The HDRI behind the model (else the viewer\'s background)' },
+            (() => { const c = el('input', { type: 'checkbox' }); c.checked = this.envBehind; c.onchange = () => this.set({ behind: c.checked }); return c; })(), 'Show it behind'),
+          this.envLoading ? el('span', { class: 'mv-hint', text: 'reading the HDRI…' }) : null) : null,
         el('div', { class: 'mv-row' },
           el('label', { class: 'chk', title: 'Ridges lighter, hollows darker - like Blender\'s cavity (C)' },
             (() => { const c = el('input', { type: 'checkbox' }); c.checked = this.cavity; c.onchange = () => this.set({ cavity: c.checked }); return c; })(), 'Cavity'),
@@ -599,11 +733,28 @@ export class MeshView {
             (() => { const c = el('input', { type: 'checkbox' }); c.checked = this.dxNormals; c.onchange = () => this.set({ dx: c.checked }); return c; })(), 'DirectX normals') : null),
         mapsRows.length ? el('div', { class: 'mv-maps' }, mapsRows)
           : el('div', { class: 'mv-hint', text: head.uv ? 'No texture maps assigned.' : 'No texture coordinates: shown in material colours.' }),
-        el('div', { class: 'mv-hint', text: 'Alt+drag: turn the lights · L: next light' }));
+        el('div', { class: 'mv-hint', text: /^hdri:/.test(this.lights) ? 'Alt+drag: turn the HDRI · L: next light' : 'Alt+drag: turn the lights · L: next light' }));
     };
     this.onChange = paint;
     paint();
     return box;
+  }
+
+  /** Built-in lights, then the HDRIs in the library (2:1 EXR / HDR panoramas). */
+  lightsSelect() {
+    const s = el('select', {}, Object.entries(LIGHTS).map(([k, l]) => el('option', { value: k, text: l.name })));
+    if (hdriList?.length) {
+      s.append(el('optgroup', { label: 'HDRIs in the library' }, hdriList.map((h) => el('option', { value: `hdri:${h.id}`, text: h.name, title: h.folder }))));
+    } else if (hdriList === null) {
+      hdriList = [];
+      fetch('/api/hdris').then((r) => r.json()).then((d) => { hdriList = d.hdris || []; this.onChange(); }).catch(() => {});
+    }
+    if (/^hdri:/.test(this.lights) && ![...s.options].some((o) => o.value === this.lights)) {
+      s.append(el('option', { value: this.lights, text: 'HDRI' }));
+    }
+    s.value = this.lights;
+    s.onchange = () => this.set({ lights: s.value });
+    return s;
   }
 
   bind() {

@@ -91,3 +91,18 @@ def test_hdri_facts_in_the_catalog_and_the_endpoints(tmp_path):
     assert r.status_code == 200 and Image.open(io.BytesIO(r.content)).size == (136, 64)
     assert c.get(f"/api/items/{ids['beauty.exr']}/balls").status_code == 415
     assert c.get(f"/api/items/{ids['beauty.exr']}/hdr", params={"page": 5}).status_code == 404
+
+
+def test_environment_for_the_3d_viewer(tmp_path):
+    p = tmp_path / "sky.hdr"
+    p.write_bytes(_radiance(sky(1024)))
+    b = hdrdata.environment(str(p), 256)
+    assert b[:4] == b"KENV"
+    n = int.from_bytes(b[4:8], "little")
+    head = json.loads(b[8:8 + n])
+    assert head["levels"] == [[256, 128], [128, 64], [64, 32], [32, 16], [16, 8], [8, 4]]   # exact halves: mip levels
+    assert len(b) - 8 - n == sum(w * h * 6 for w, h in head["levels"])
+    assert len(head["sh"]) == 9 and head["mean"] > 0 and head["hdri"]["sun"]["elevation"] == pytest.approx(40, abs=3)
+    (tmp_path / "flat.hdr").write_bytes(_radiance(np.ones((40, 56, 3), np.float32)))
+    with pytest.raises(hdrdata.HdrDataError):
+        hdrdata.environment(str(tmp_path / "flat.hdr"))

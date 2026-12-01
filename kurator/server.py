@@ -1098,6 +1098,28 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
         return Response(buf.getvalue(), media_type="image/png",
                         headers={"Cache-Control": "private, max-age=600", "ETag": f'"{st.st_mtime_ns}-{s}-{yaw}"'})
 
+    @app.get("/api/hdris")
+    def hdris():
+        """The HDRIs in the catalog (2:1 HDR panoramas), for the 3D viewer's environments."""
+        rows = db.cat.execute("SELECT id, name, path FROM files WHERE json_extract(meta, '$.hdri') IS NOT NULL "
+                              "AND status = 1 ORDER BY name COLLATE NOCASE LIMIT 500").fetchall()
+        return _json({"hdris": [{"id": r[0], "name": r[1], "folder": os.path.basename(os.path.dirname(r[2]))} for r in rows]})
+
+    @app.get("/api/items/{item_id}/env")
+    def item_env(item_id: int, s: int = Query(512, ge=64, le=2048)):
+        """An HDRI as an environment for the 3D viewer (hdrdata.environment)."""
+        from . import hdrdata
+        row = db.cat.execute("SELECT path FROM files WHERE id = ?", (item_id,)).fetchone()
+        if not row or os.path.splitext(row[0])[1].lower() not in (".exr", ".hdr"):
+            raise HTTPException(404)
+        try:
+            body = hdrdata.environment(row[0], s)
+        except (hdrdata.HdrDataError, OSError) as e:
+            raise HTTPException(415, str(e)) from None
+        st = os.stat(row[0])
+        return Response(body, media_type="application/octet-stream",
+                        headers={"Cache-Control": "private, max-age=3600", "ETag": f'"{st.st_mtime_ns}-{s}"'})
+
     # -- Photoshop layers (psdfile.py) -----------------------------------------------
     def _psd_path(item_id: int) -> str:
         row = db.cat.execute("SELECT path FROM files WHERE id = ?", (item_id,)).fetchone()
@@ -2452,20 +2474,31 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
         except blender.BlenderError as e:
             raise HTTPException(422, str(e)) from None
 
-    def _render(item_id: int, engine: str, camera: int) -> tuple[str, str, str]:
+    def _render(item_id: int, engine: str, camera: int, hdri: int | None = None, yaw: float = 0.0,
+                behind: bool = True) -> tuple[str, str, str]:
         from . import blender
         path, h = _blend(item_id)
+        env = None
+        if hdri:                                   # an HDRI of the library as the world (by id: never a path from the page)
+            row = db.cat.execute("SELECT path FROM files WHERE id = ? AND json_extract(meta, '$.hdri') IS NOT NULL",
+                                 (int(hdri),)).fetchone()
+            if not row or not os.path.isfile(row[0]):
+                raise HTTPException(404, "that HDRI is no longer in the library")
+            env = row[0]
         try:
-            png, used = blender.render(path, h, os.path.join(db.data_dir, "cache", "blend"), engine, bool(camera))
+            png, used = blender.render(path, h, os.path.join(db.data_dir, "cache", "blend"), engine, bool(camera),
+                                       hdri=env, hdri_yaw=yaw, behind=behind)
         except blender.BlenderError as e:
             raise HTTPException(422, str(e)) from None
         return path, png, used
 
     @app.get("/api/items/{item_id}/blend/render")
-    def blend_render(item_id: int, engine: str = "eevee", camera: int = 1):
-        """A picture rendered by Blender (EEVEE, else Cycles; the file's camera or a three-quarter view).
-        Made once per file version, engine and camera; the first time takes seconds to minutes."""
-        _, png, used = _render(item_id, engine, camera)
+    def blend_render(item_id: int, engine: str = "eevee", camera: int = 1, hdri: int | None = None,
+                     yaw: float = Query(0.0, ge=-1000, le=1000), behind: int = 1):
+        """A picture rendered by Blender (EEVEE, else Cycles; the file's camera or a three-quarter view;
+        with hdri, that HDRI of the library as the world, turned by yaw as in the 3D viewer).
+        Made once per file version, engine, camera and HDRI; the first time takes seconds to minutes."""
+        _, png, used = _render(item_id, engine, camera, hdri, yaw, bool(behind))
         return FileResponse(png, media_type="image/png", headers={"X-Kurator-Engine": used, "Cache-Control": "no-cache"})
 
     def _mesh_entry(item_id: int):

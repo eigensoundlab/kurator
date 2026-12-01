@@ -212,3 +212,41 @@ def hdri_facts(rgb: np.ndarray) -> dict:
     if sun:
         out["sun"] = sun
     return out
+
+
+# ------------------------------------------------------------------ environments for the 3D viewer
+def _blur_wrap(a: np.ndarray) -> np.ndarray:
+    """A small blur that wraps around the panorama's sides (rows clamp at the poles)."""
+    out = (np.roll(a, 1, axis=1) + 2 * a + np.roll(a, -1, axis=1)) / 4
+    up = np.concatenate([out[:1], out[:-1]])
+    down = np.concatenate([out[1:], out[-1:]])
+    return (up + 2 * out + down) / 4
+
+
+def environment(path: str, size: int = 512) -> bytes:
+    """'KENV', u32 header length, JSON header (levels, sh, mean), then each level as half-float RGB:
+    the panorama and ever smaller, softer copies (reflections on rougher surfaces), down to 8 x 4."""
+    rgb, full, info = floats(path, 0, size * 2)
+    if info["kind"] != "colour" or not is_panorama(full):
+        raise HdrDataError("not a 2:1 panorama")
+    rgb = np.clip(rgb[..., :3], 0, HALF_MAX)
+    w0 = 1 << max(3, min(int(math.log2(max(rgb.shape[1], 8))), int(math.log2(size))))   # a power of two: exact mip levels
+    src = _pool(rgb, w0)
+    rows = ((np.arange(w0 // 2) + 0.5) * src.shape[0] / (w0 // 2)).astype(int)
+    cols = ((np.arange(w0) + 0.5) * src.shape[1] / w0).astype(int)
+    level = src[rows][:, cols]
+    levels = [level]
+    while level.shape[0] > 4:                                         # each level half the last, a little softer
+        hh, ww = level.shape[0] // 2, level.shape[1] // 2
+        level = _blur_wrap(level.reshape(hh, 2, ww, 2, 3).mean(axis=(1, 3)))
+        levels.append(level)
+    sh = sh9(_pool(rgb, 256))
+    lum = rgb @ LUMA
+    _d, dw = directions(*lum.shape)
+    mean = float((lum * dw).sum() / dw.sum())
+    head = {"levels": [[int(x.shape[1]), int(x.shape[0])] for x in levels], "sh": sh.round(6).tolist(),
+            "mean": mean, "full": list(full), "hdri": hdri_facts(rgb)}
+    raw = json.dumps(head).encode()
+    raw += b" " * (-len(raw) % 4)
+    body = b"".join(np.clip(x, 0, HALF_MAX).astype("<f2").tobytes() for x in levels)
+    return b"KENV" + len(raw).to_bytes(4, "little") + raw + body

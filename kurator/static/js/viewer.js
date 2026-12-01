@@ -610,7 +610,9 @@ export class Viewer {
     const label = engine === 'cycles' ? 'Cycles' : 'EEVEE';
     this.setLoading(`Rendering in Blender (${label})… the first time takes a while`, null);
     try {
-      const r = await fetch(`/api/items/${id}/blend/render?engine=${engine}&camera=${camera ? 1 : 0}`);
+      const env = /^hdri:(\d+)$/.exec(this.mv?.lights || '');      // lit by an HDRI in the 3D view: Blender too
+      const r = await fetch(`/api/items/${id}/blend/render?engine=${engine}&camera=${camera ? 1 : 0}`
+        + (env ? `&hdri=${env[1]}&yaw=${(this.mv.lightYaw || 0).toFixed(4)}&behind=${this.mv.envBehind ? 1 : 0}` : ''));
       if (!r.ok) {
         let msg = r.statusText;
         try { msg = (await r.json()).detail || msg; } catch { /* not JSON */ }
@@ -629,7 +631,7 @@ export class Viewer {
       this.img.classList.remove('ready');
       this.img.src = this.rendered.url;
       this.infoBase = this.info.textContent;
-      this.info.textContent = `${this.infoBase.replace(/ · drag: turn.*?0: reset/, '')} · rendered by Blender (${used === 'cycles' ? 'Cycles' : 'EEVEE'})${used !== engine ? ' - EEVEE needs a graphics card' : ''} · Esc: back to 3D`;
+      this.info.textContent = `${this.infoBase.replace(/ · drag: turn.*?0: reset/, '')} · rendered by Blender (${used === 'cycles' ? 'Cycles' : 'EEVEE'})${env ? ' with the HDRI' : ''}${used !== engine ? ' - EEVEE needs a graphics card' : ''} · Esc: back to 3D`;
     } catch (e) {
       if (mine()) { this.setLoading(null); this.app.toast(`Render: ${e.message}`, 6000); }
     }

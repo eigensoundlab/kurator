@@ -97,7 +97,9 @@ def pack(mesh: Mesh) -> tuple[bytes, list]:
                 entry["tex"] = tex_ids[key]
             maps[role] = entry
         mats.append({"name": mt.name, "color": [round(float(c), 4) for c in mt.color],
-                     "emissive": [round(float(c), 4) for c in mt.emissive], "maps": maps})
+                     "emissive": [round(float(c), 4) for c in mt.emissive], "maps": maps,
+                     **({"metal": mt.metal} if getattr(mt, "metal", None) is not None else {}),
+                     **({"rough": mt.rough} if getattr(mt, "rough", None) is not None else {})})
     used = np.unique(f) if len(f) else np.zeros(0, np.int64)
     lo = v[used].min(axis=0) if len(used) else np.zeros(3)
     hi = v[used].max(axis=0) if len(used) else np.zeros(3)

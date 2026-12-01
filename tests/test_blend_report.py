@@ -128,7 +128,7 @@ def test_endpoints(env, monkeypatch):
     assert seen[0][0] == "ship.blend" and seen[0][1]
     png = tmp / "r.png"
     Image.new("RGBA", (4, 3)).save(png)
-    monkeypatch.setattr(blender, "render", lambda src, h, cache, engine, cam: (str(png), "cycles"))
+    monkeypatch.setattr(blender, "render", lambda src, h, cache, engine, cam, **k: (str(png), "cycles"))
     r = c.get(f"/api/items/{ids['ship.blend']}/blend/render?engine=eevee&camera=0")
     assert r.status_code == 200 and r.headers["content-type"] == "image/png" and r.headers["x-kurator-engine"] == "cycles"
 
@@ -137,5 +137,25 @@ def test_endpoints(env, monkeypatch):
     monkeypatch.setattr(blender, "render", broken)
     r = c.get(f"/api/items/{ids['ship.blend']}/blend/render")
     assert r.status_code == 422 and "nothing visible" in r.json()["detail"]
+    r = c.get(f"/api/items/{ids['ship.blend']}/blend/render?hdri={ids['pic.png']}")                # an HDRI only by its id
+    assert r.status_code == 404 and "HDRI" in r.json()["detail"]
     monkeypatch.setattr(blender, "find", lambda: None)
     assert c.get(f"/api/items/{ids['ship.blend']}/blend/report").status_code == 415
+
+
+def test_render_with_an_hdri(blend_file, monkeypatch):
+    """A library HDRI as the world: seen behind the scene (no clear background), a picture of its own."""
+    from tests.test_hdri import sky
+    from tests.test_v15 import _radiance
+    hdri = blend_file / "sky.hdr"
+    hdri.write_bytes(_radiance(sky(128)))
+    monkeypatch.setattr(blender, "RENDER_WIDTH", 160)
+    plain, _ = blender.render(str(blend_file / "scene.blend"), "h2", str(blend_file / "cache"), "cycles")
+    lit, used = blender.render(str(blend_file / "scene.blend"), "h2", str(blend_file / "cache"), "cycles",
+                               hdri=str(hdri), hdri_yaw=0.5, behind=True)
+    assert lit != plain and used == "cycles"
+    im = Image.open(lit).convert("RGBA")
+    assert im.getchannel("A").getextrema() == (255, 255)                                    # the sky behind, everywhere
+    again, _ = blender.render(str(blend_file / "scene.blend"), "h2", str(blend_file / "cache"), "cycles",
+                              hdri=str(hdri), hdri_yaw=0.5, behind=False)
+    assert again != lit and Image.open(again).getchannel("A").getextrema()[0] == 0           # clear background asked for

@@ -173,6 +173,7 @@ RENDER = r"""
 import sys, math, bpy, mathutils
 args = sys.argv[sys.argv.index("--") + 1:]
 out, engine, width, own_camera = args[0], args[1], int(args[2]), args[3] == "1"
+hdri, hdri_yaw, behind = (args[4], float(args[5]), args[6] == "1") if len(args) > 6 and args[4] else (None, 0.0, True)
 sc = bpy.context.scene
 engines = {e.identifier for e in bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items}
 if engine == "cycles":
@@ -237,6 +238,22 @@ if not (own_camera and sc.camera):
     cam.data.clip_start, cam.data.clip_end = max(dist / 1000, 1e-4), dist + r * 4
     sc.camera = cam
 lit = any(o.type == "LIGHT" and o.visible_get() and not o.hide_render for o in sc.objects)
+if hdri:
+    # an HDRI from Kurator's library as the world, turned as in Kurator's 3D viewer (its centre ahead, -Y in glTF terms)
+    w = bpy.data.worlds.new("KuratorHDRI")
+    w.use_nodes = True
+    nt = w.node_tree
+    tex = nt.nodes.new("ShaderNodeTexEnvironment")
+    tex.image = bpy.data.images.load(hdri, check_existing=True)
+    coord = nt.nodes.new("ShaderNodeTexCoord")
+    mp = nt.nodes.new("ShaderNodeMapping")
+    mp.vector_type = "POINT"
+    mp.inputs["Rotation"].default_value = (0.0, 0.0, hdri_yaw - math.radians(90.0))   # checked against Kurator's chrome ball
+    nt.links.new(coord.outputs["Generated"], mp.inputs["Vector"])
+    nt.links.new(mp.outputs["Vector"], tex.inputs["Vector"])
+    nt.links.new(tex.outputs["Color"], nt.nodes.get("Background").inputs["Color"])
+    sc.world = w
+    sc.render.film_transparent = not behind
 world = sc.world
 env = bool(world and world.use_nodes and world.node_tree and any(n.type in ("TEX_ENVIRONMENT", "TEX_SKY") for n in world.node_tree.nodes))
 if not lit and not env:
@@ -350,9 +367,10 @@ RENDER_WIDTH = 1280
 
 
 def render(src: str, h: str, cache_dir: str, engine: str = "eevee", own_camera: bool = True,
-           timeout: float = 900) -> tuple[str, str]:
+           timeout: float = 900, hdri: str | None = None, hdri_yaw: float = 0.0, behind: bool = True) -> tuple[str, str]:
     """A still picture of the .blend, made by Blender: (PNG path, engine used). EEVEE needs a graphics
-    card; without one (or if it fails) Cycles renders instead. Cached by content hash and engine."""
+    card; without one (or if it fails) Cycles renders instead. Cached by content hash and engine.
+    hdri: an HDR panorama as the world (yaw in radians, as the 3D viewer turns it; behind: seen behind)."""
     exe = find()
     if not exe:
         raise BlenderError("Install Blender to render .blend files (or set KURATOR_BLENDER to blender.exe)")
@@ -360,6 +378,12 @@ def render(src: str, h: str, cache_dir: str, engine: str = "eevee", own_camera: 
         raise BlenderError("Render with eevee or cycles")
     os.makedirs(cache_dir, exist_ok=True)
     cam = "cam" if own_camera else "auto"
+    extra: list[str] = []
+    if hdri:
+        st = os.stat(hdri)
+        import hashlib
+        cam += "." + hashlib.blake2b(f"{hdri}|{st.st_size}|{st.st_mtime_ns}|{hdri_yaw:.3f}|{behind}".encode(), digest_size=6).hexdigest()
+        extra = [hdri, f"{hdri_yaw:.6f}", "1" if behind else "0"]
     for eng in ([engine] if engine == "cycles" else ["eevee", "cycles"]):
         out = os.path.join(cache_dir, f"{h}.{eng}.{cam}.png")
         with _lock(f"{h}.{eng}.{cam}"):
@@ -367,7 +391,7 @@ def render(src: str, h: str, cache_dir: str, engine: str = "eevee", own_camera: 
                 return out, eng
             tmp = os.path.join(cache_dir, f"{h}.{eng}.{cam}.part.png")
             log = _run(exe, src, RENDER, "_kurator_render.py", cache_dir,
-                       [tmp, eng, str(RENDER_WIDTH), "1" if own_camera else "0"], timeout)
+                       [tmp, eng, str(RENDER_WIDTH), "1" if own_camera else "0", *extra], timeout)
             if os.path.isfile(tmp) and os.path.getsize(tmp) > 0:
                 os.replace(tmp, out)
                 return out, eng

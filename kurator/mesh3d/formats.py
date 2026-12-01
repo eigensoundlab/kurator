@@ -669,6 +669,9 @@ def _gltf_materials(doc, buffers, views, mats, base: str) -> list:
         f = pbr.get("baseColorFactor", [1, 1, 1, 1])
         mat = Material(name=m.get("name", ""), color=tuple(max(0.0, min(1.0, c)) ** (1 / 2.2) for c in f[:3]) + (float(f[3]) if len(f) > 3 else 1.0,),
                        emissive=tuple(m.get("emissiveFactor", [0, 0, 0])[:3]))
+        for key, attr in (("metallicFactor", "metal"), ("roughnessFactor", "rough")):
+            if isinstance(pbr.get(key), (int, float)):
+                setattr(mat, attr, max(0.0, min(1.0, float(pbr[key]))))
         for role, info in (("base", pbr.get("baseColorTexture")), ("metal_rough", pbr.get("metallicRoughnessTexture")),
                            ("normal", m.get("normalTexture")), ("occlusion", m.get("occlusionTexture")),
                            ("emissive", m.get("emissiveTexture"))):
