@@ -26,6 +26,7 @@ import time
 from PIL import Image, ImageOps, ImageSequence
 
 from . import fileops
+from . import readonly
 from .db import Database
 from .handlers import handler_for
 
@@ -81,6 +82,7 @@ def plan(db: Database, ids: list[int], *, mode: str = "long", value: float = 102
          enlarge: bool = False, fmt: str = "keep", where: str = "beside", folder: str = "",
          suffix: str = "_{w}x{h}") -> dict:
     """What would be made: [{'id', 'from', 'to', 'size': [w, h], 'new': [w, h]}] and what is left out."""
+    ro = readonly.roots(db)
     if mode not in MODES:
         raise ResampleError(f"Unknown size mode {mode!r}")
     if fmt not in FORMATS:
@@ -122,7 +124,7 @@ def plan(db: Database, ids: list[int], *, mode: str = "long", value: float = 102
                 continue
             _, path, name, ext, w, h, status = r
             hd = handler_for(ext)
-            if hd is None or hd.kind != "image" or hd.streams or hd.group not in PICTURE_GROUPS:
+            if hd is None or hd.kind != "image" or hd.group not in PICTURE_GROUPS:
                 skipped.append({"id": fid, "from": path, "reason": "not a picture"})
                 continue
             if not os.path.isfile(path):
@@ -144,6 +146,9 @@ def plan(db: Database, ids: list[int], *, mode: str = "long", value: float = 102
                 continue
             out_dir = os.path.dirname(path) if where == "beside" else (
                 os.path.join(os.path.dirname(path), folder) if where == "subfolder" else folder)
+            if ro and readonly.which(db, out_dir, ro):
+                skipped.append({"id": fid, "from": path, "reason": "read-only folder"})
+                continue
             stem = os.path.splitext(name)[0] + _suffix(suffix, nw, nh, round(100 * nw / w, 1))
             dst = fileops._free_name(os.path.join(out_dir, stem + _out_ext(ext, fmt)), taken)
             taken.add(os.path.normcase(dst))

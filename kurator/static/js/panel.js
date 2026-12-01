@@ -1,5 +1,6 @@
 // Right-hand panel: preview + metadata of the focused item, and a summary of the selection.
 
+import { isPsd, layersSection } from './psdui.js';
 import { api, originalUrl, thumbUrl } from './api.js';
 import { AUDIO, el, extOf, setKids, fmtBytes, fmtDate, fmtDuration, fmtNum, prefs, SOURCE_LABEL, VIEWABLE } from './util.js';
 import { PH_PAPER, phCached, phDoc, phEnabled, phOnDoc, phOnSetting, phSummary } from './playhead.js';
@@ -227,6 +228,7 @@ export class Panel {
     this.phShown = null;
     if (d.kind === 'audio' && phEnabled()) parts.push(this.phSection(d));
     parts.push(this.infoBox(d));
+    if (isPsd(d.name) && d.status !== 0) parts.push(layersSection(this.app, d));
     if (m.generation) {
       const g = m.generation;
       const body = el('div', {}, el('div', { class: 'p-tool', text: g.tool }));
@@ -383,7 +385,7 @@ export class Panel {
         m.colour?.converted ? 'Previews are converted to sRGB through the embedded profile' : ''));
     }
     const dpi = Array.isArray(m.dpi) ? m.dpi[0] : m.dpi;
-    if (d.kind === 'image' && d.width && d.height && !m.placeholder) {
+    if (d.kind === 'image' && d.width && d.height && !m.placeholder && !m.science?.pixel_size && !m.geo?.pixel_size) {   // microscopy, maps: pixel sizes instead
       const cm = (px, r) => (px / r * 2.54).toFixed(1);
       const at = dpi && dpi > 1 ? `${cm(d.width, dpi)} × ${cm(d.height, dpi)} cm at ${Math.round(dpi)} ppi` : null;
       const fine = `${cm(d.width, 300)} × ${cm(d.height, 300)} cm at 300 ppi`;

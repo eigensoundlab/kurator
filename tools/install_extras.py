@@ -30,6 +30,7 @@ WHAT = {
     "pi-heif": "HEIC / HEIF pictures (iPhone photos)",
     "pypdfium2": "PDF and Illustrator previews",
     "tifffile": "TIFF with float colour, pyramids (slides, OME-TIFF), large scans",
+    "psd-tools": "Photoshop layers (list, view, export)",
     "imagecodecs": "compressed float TIFF and rarer TIFF compressions",
     "dracopy": "Draco-compressed glTF",
     "usd-core": "binary USD files",

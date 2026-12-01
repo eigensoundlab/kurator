@@ -48,7 +48,7 @@ export class Viewer {
     this.pageTotal = el('span', { class: 'v-page-total' });
     this.pageBox = el('div', { class: 'v-pages' },
       el('button', { class: 'v-btn', text: '‹', title: 'Previous page ([ or Page Up)', onclick: () => this.gotoPage(this.page - 1) }),
-      el('span', { text: 'Page' }), this.pageLbl, this.pageTotal,
+      this.pageWord = el('span', { text: 'Page' }), this.pageLbl, this.pageTotal,
       el('button', { class: 'v-btn', text: '›', title: 'Next page (] or Page Down)', onclick: () => this.gotoPage(this.page + 1) }));
     for (const ev of ['pointerdown', 'wheel', 'dblclick']) this.pageBox.addEventListener(ev, (e) => e.stopPropagation());
     this.root = el('div', { class: 'viewer', tabindex: '-1' }, this.stage, this.loading, this.back, this.bar, this.prev, this.next, this.pageBox);
@@ -124,7 +124,7 @@ export class Viewer {
     this.showSound(AUDIO.has(ext) ? it.ids[i] : null);
     this.findMaps(!this.is3d && !isVideo && !AUDIO.has(ext) ? it.ids[i] : null);
     this.findPrint(!this.is3d && !isVideo && !AUDIO.has(ext) ? it.ids[i] : null);
-    this.findPages((ext === 'pdf' || ext === 'ai' || ext === 'tif' || ext === 'tiff') && it.v[i] !== 'e' ? it.ids[i] : null);
+    this.findPages(['pdf', 'ai', 'tif', 'tiff', 'psd', 'psb'].includes(ext) && it.v[i] !== 'e' ? it.ids[i] : null);
     if (this.w && this.h) this.fitView();
     this.title.textContent = it.n[i];
     this.info.textContent = `${fmtNum(i + 1)} / ${fmtNum(it.ids.length)} · ${this.w && this.h ? `${this.w}×${this.h} · ` : ''}${fmtDate(it.d[i])}`
@@ -189,7 +189,10 @@ export class Viewer {
     if (!this.isOpen || this.items.ids[this.i] !== id || !d?.count) return;
     this.pdf = { id, ...d };
     this.root.classList.toggle('has-pages', d.count > 1);
-    if (d.count > 1 && !this.info.textContent.includes('[ ]: pages')) this.info.textContent += ' · [ ]: pages';   // multi-page TIFF
+    const word = d.what === 'layers' ? 'layers' : 'pages';      // Photoshop: the whole picture, then each layer
+    this.pageWord.textContent = d.what === 'layers' ? 'Layer' : 'Page';
+    if (d.count > 1 && !this.info.textContent.includes(`[ ]: ${word}`)) this.info.textContent += ` · [ ]: ${word}`;   // TIFF, PSD
+    if (this.pendingPage != null) { const n = this.pendingPage; this.pendingPage = null; this.gotoPage(n); }
     if (d.count > 1 && this.fitted) this.fitView();
     this.paintPage();
   }

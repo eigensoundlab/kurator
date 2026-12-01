@@ -208,7 +208,9 @@ def write_sidecars(db: Database, ids: list[int], include_untagged: bool = False,
     from .fileinfo import get_many
     from .projectdirs import engine_root
     res = {"written": 0, "unchanged": 0, "merged": 0, "skipped_foreign": [], "skipped_untagged": 0,
-           "skipped_project": 0, "errors": []}
+           "skipped_project": 0, "skipped_readonly": 0, "errors": []}
+    from . import readonly
+    ro = readonly.roots(db)
     ids = list(dict.fromkeys(int(i) for i in ids))
     for i in range(0, len(ids), 900):
         chunk = ids[i:i + 900]
@@ -220,6 +222,9 @@ def write_sidecars(db: Database, ids: list[int], include_untagged: bool = False,
         for fid, path, ts, src in db.cat.execute(
                 f"SELECT id, path, date_ts, date_source FROM files WHERE id IN ({q})", chunk):
             target = path + ".xmp"
+            if ro and readonly.which(db, path, ro):   # read-only folder: no sidecars
+                res["skipped_readonly"] += 1
+                continue
             if engine_root(path):   # Unity/Godot/Unreal project or git repository: add no files there
                 res["skipped_project"] += 1
                 continue

@@ -347,7 +347,7 @@ class Database:
     # -- roots -------------------------------------------------------------
     def roots(self, kind: str | None = None) -> list[dict]:
         rows = self.cat.execute(
-            "SELECT r.id, r.path, r.kind, r.added_at, r.last_used, COUNT(f.id) AS files FROM roots r "
+            "SELECT r.id, r.path, r.kind, r.added_at, r.last_used, r.readonly, COUNT(f.id) AS files FROM roots r "
             "LEFT JOIN files f ON f.root_id = r.id "
             + ("WHERE r.kind = ? " if kind else "") + "GROUP BY r.id ORDER BY r.path",
             (kind,) if kind else (),

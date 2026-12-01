@@ -285,7 +285,6 @@ _groups = {
     "image": [".jpg", ".jpeg", ".jfif", ".jpe", ".png", ".webp", ".gif", ".bmp", ".tif", ".tiff", ".avif",
               ".heic", ".heif", ".jp2", ".j2k", ".jpx", ".qoi", ".ico", ".icns", ".pcx", ".sgi", ".rgb",
               ".ppm", ".pgm", ".pbm", ".pnm"],
-    "work": [".psd"],             # Pillow reads the flattened (merged) image
     "texture": [".tga", ".dds", ".blp"],
 }
 for group, exts in _groups.items():

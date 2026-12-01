@@ -128,6 +128,14 @@ export class Sidebar {
 
   isPinned(path) { return this.pins.includes(path); }
 
+  /** The read-only library folder holding path (archives: Kurator changes nothing there), or null. */
+  readOnlyRoot(path) {
+    const sep = /\\/.test(path) ? '\\' : '/';
+    return (this.roots || []).find((r) => r.readonly && (path === r.path || path.startsWith(r.path.replace(/[\\/]$/, '') + sep))) || null;
+  }
+
+  isReadOnly(path) { return !!this.readOnlyRoot(path); }
+
   async togglePin(path) {
     const next = this.isPinned(path) ? this.pins.filter((p) => p !== path) : [...this.pins, path];
     try { this.pins = await api.setPins(next); } catch (e) { this.app.toast(e.message); return; }
@@ -187,6 +195,7 @@ export class Sidebar {
       },
       el('span', { class: 'tw' + (kids.length ? '' : ' none'), text: kids.length ? (open ? '▾' : '▸') : '', onclick: (e) => { e.stopPropagation(); this.toggle(n, open); } }),
       el('span', { class: 'nm', text: n.name }),
+      isRoot && this.isReadOnly(n.path) ? el('span', { class: 'ro-badge', text: 'read-only', title: 'Read-only: Kurator changes nothing in this folder (right-click to change)' }) : null,
       this.pinButton(n.path),
       el('span', { class: 'ct', text: fmtNum(n.total) }),
       isRoot ? el('span', { class: 'rm', title: 'Remove from library (files on disk are not touched)', text: '×', onclick: (e) => { e.stopPropagation(); this.removeRoot(n.path); } }) : null);

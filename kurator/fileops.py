@@ -32,6 +32,7 @@ import time
 from datetime import datetime
 
 from . import dates
+from . import readonly
 from .db import Database
 from .handlers import handler_for
 
@@ -235,6 +236,7 @@ def plan_moves(db: Database, entries: list[dict], rows: dict | None = None, copy
     total = 0
     cross = False
     lib_ok: dict[str, bool] = {}
+    ro = readonly.roots(db)
     for e in entries:
         fid = e["id"]
         extra = {k: v for k, v in e.items() if k not in ("id", "dir", "date_prefix")}
@@ -244,6 +246,9 @@ def plan_moves(db: Database, entries: list[dict], rows: dict | None = None, copy
             continue
         _, src, name, size, ts = r
         target_dir = os.path.normpath(os.path.abspath(e["dir"]))
+        if ro and (readonly.which(db, target_dir, ro) or (not copy and readonly.which(db, src, ro))):
+            skipped.append({"id": fid, "from": src, "reason": "read-only folder", **extra})
+            continue
         if not copy:
             if target_dir not in lib_ok:
                 lib_ok[target_dir] = db.root_for(target_dir, "library") is not None
@@ -289,10 +294,13 @@ def _update_row(db: Database, fid: int, new_path: str, root_id: int | None) -> N
 def execute_moves(db: Database, scanner, moves: list[dict], root_id: int | None, kind: str = "move") -> dict:
     """Perform planned moves. Each finished move is committed and logged immediately."""
     done, failed = [], []
+    ro = readonly.roots(db)
     with scanner.fs_lock:
         for m in moves:
             src, dst, fid = m["from"], m["to"], m["id"]
             try:
+                if ro and (readonly.which(db, src, ro) or readonly.which(db, dst, ro)):
+                    raise OpError("read-only folder")
                 if not os.path.isfile(src):
                     raise OpError("missing on disk")
                 if os.path.lexists(dst):
@@ -443,10 +451,13 @@ def execute_copies(db: Database, scanner, copies: list[dict], keep_tags: bool = 
     done, failed = [], []
     roots: dict[str, int | None] = {}
     changed = 0
+    ro = readonly.roots(db)
     with scanner.fs_lock:
         for m in copies:
             src, dst, fid = m["from"], m["to"], m["id"]
             try:
+                if ro and readonly.which(db, dst, ro):
+                    raise OpError("read-only folder")
                 if not os.path.isfile(src):
                     raise OpError("missing on disk")
                 if os.path.lexists(dst):
@@ -847,6 +858,11 @@ def plan_rename(db: Database, ids: list[int], template: str = "{name}", start: i
             n += 1
         taken.add(os.path.normcase(cand))
         out.append({"id": fid, "from": src, "to": cand, "clash": cand != new})
+    ro = readonly.roots(db)
+    if ro:
+        keep = [r for r in out if not readonly.which(db, r["from"], ro)]
+        skipped += [{"id": r["id"], "from": r["from"], "reason": "read-only folder"} for r in out if r not in keep]
+        out = keep
     return {"renames": out, "skipped": skipped, "count": len(out)}
 
 
@@ -854,6 +870,10 @@ def execute_renames(db: Database, scanner, items: list[dict], kind: str = "renam
     """Rename in two steps (all to temporary names, then to the new ones), so names can be swapped
     or shifted (renumbering). Sidecars follow; catalog rows keep their ids, tags and dates."""
     done, failed = [], []
+    ro = readonly.roots(db)
+    if ro:
+        failed = [{"id": it["id"], "from": it["from"], "error": "read-only folder"} for it in items if readonly.which(db, it["from"], ro)]
+        items = [it for it in items if not readonly.which(db, it["from"], ro)]
     with scanner.fs_lock:
         staged = []
         for i, it in enumerate(items):

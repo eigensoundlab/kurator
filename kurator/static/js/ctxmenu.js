@@ -7,6 +7,7 @@ import { openAppsDialog } from './appsdlg.js';
 import { openPlansDialog } from './plandlg.js';
 import { LIGHTS, MATCAPS, VIEW_MODES } from './meshview.js';
 import { openRegionDialog } from './regiondlg.js';
+import { isPsd, openLayersExport } from './psdui.js';
 import { openSendMenu } from './senddlg.js';
 import { sendToSfx } from './sfxdlg.js';
 import { inShell, nativeMenu, writeClipboard, writeClipboardImage } from './shell.js';
@@ -46,6 +47,11 @@ async function remake(app, ids) {
 }
 
 /** Open with: the programs that open every one of these files. */
+function nameOf(app, id) {
+  const idx = app.allItems ? app.allIndex() : new Map();
+  return app.allItems?.n?.[idx.get(id)] ?? app.items.n[app.indexOf(id)];
+}
+
 async function openWithItems(app, ids) {
   const idx = app.allItems ? app.allIndex() : new Map();
   const names = ids.map((id) => app.allItems?.n?.[idx.get(id)] ?? app.items.n[app.indexOf(id)]).filter(Boolean);
@@ -59,6 +65,9 @@ async function openWithItems(app, ids) {
     // several sounds as tracks of one REAPER project; several pictures as layers of one picture
     if (ids.length > 1 && a.layout === 'tracks' && [...kinds].every((k) => k === 'audio')) {
       list.push({ label: `${a.name}: one track each`, run: () => openWith(app, a, ids, 'tracks') });
+    }
+    if (ids.length === 1 && a.layout === 'layers' && /mypaint/i.test(a.id || a.name) && isPsd(names[0])) {
+      list.push({ label: `${a.name}: its layers`, run: () => openWith(app, a, ids, 'layers') });
     }
     if (ids.length > 1 && a.layout === 'layers' && [...kinds].every((k) => k === 'image')) {
       list.push({ label: `${a.name}: as layers of one picture`, run: () => openWith(app, a, ids, 'layers') });
@@ -88,6 +97,7 @@ async function fileItems(app, ids) {
     { label: 'Rename…', key: 'F2', run: () => app.renameDialog() },
     { label: 'Resample…', key: 'I', disabled: !images, run: () => app.resampleDialog() },
     { label: n === 1 ? 'Regenerate preview' : `Regenerate ${fmtNum(n)} previews`, run: () => remake(app, ids) },
+    ...(n === 1 && isPsd(nameOf(app, ids[0])) ? [{ label: 'Export layers…', run: async () => openLayersExport(app, await api.item(ids[0])) }] : []),
     { label: 'List and checksums', items: [
       { label: n === 1 ? 'List of this file…' : `List of the ${fmtNum(n)} files…`, run: () => app.listDialog(ids) },
       '-',
@@ -203,20 +213,33 @@ function folderItems(app, path) {
   const isRoot = (app.state?.roots || []).some((r) => r.kind !== 'browse' && r.path === path);
   const pinned = app.sidebar.isPinned(path);
   const here = n ? plural(n, 'selected file') : 'the selected files';
+  const ro = app.sidebar.readOnlyRoot(path);
   return [
     { label: 'Open', run: () => app.openPath(path) },
     { label: REVEAL, run: () => api.revealFolder(path).catch((e) => app.toast(e.message)) },
     { label: 'Copy path', run: () => copyText(app, path, 'the path') },
     { label: pinned ? 'Unpin' : 'Pin', run: () => app.sidebar.togglePin(path) },
     '-',
-    { label: `Copy ${here} here`, disabled: !n, run: async () => { try { app.onCopied(await api.copy({ ids: sel, dest: path, keep_tags: true })); } catch (e) { app.toast(e.message); } } },
-    { label: `Move ${here} here`, disabled: !n, run: async () => { try { app.onMoved(await api.move({ ids: sel, dest: path })); } catch (e) { app.toast(e.message); } } },
-    ...(inLib ? [{ label: 'New sounds in SFX Workbench…', run: () => sendToSfx(app, [], { dest: path }) }] : []),
+    { label: `Copy ${here} here`, disabled: !n || !!ro, run: async () => { try { app.onCopied(await api.copy({ ids: sel, dest: path, keep_tags: true })); } catch (e) { app.toast(e.message); } } },
+    { label: `Move ${here} here`, disabled: !n || !!ro, run: async () => { try { app.onMoved(await api.move({ ids: sel, dest: path })); } catch (e) { app.toast(e.message); } } },
+    ...(inLib && !ro ? [{ label: 'New sounds in SFX Workbench…', run: () => sendToSfx(app, [], { dest: path }) }] : []),
     ...(inLib ? [{ label: 'Verify checksums in this folder', run: () => app.checksumDialog('verify', { folder: path }) }] : []),
     '-',
+    ...(isRoot ? [{ label: 'Read-only (archive)', checked: !!ro, run: () => setReadOnly(app, path, !ro) }]
+      : ro ? [{ label: `Read-only (set on ${ro.path})`, checked: true, disabled: true }] : []),
     isRoot ? { label: 'Remove from library…', run: () => app.sidebar.removeRoot(path) }
       : inLib ? { label: 'In the library', disabled: true } : { label: 'Add to library', run: () => app.sidebar.addRoot(path) },
   ];
+}
+
+async function setReadOnly(app, path, on) {
+  const r = (app.state?.roots || []).find((x) => x.path === path);
+  if (!r) return;
+  try {
+    await api.setReadOnly(r.id, on);
+    app.toast(on ? `${path} is read-only: Kurator changes nothing in it (tags, lists and checksums still work)` : `${path} can be changed again`, 4000);
+    app.refreshState();
+  } catch (e) { app.toast(e.message); }
 }
 
 function tagItems(app, t) {

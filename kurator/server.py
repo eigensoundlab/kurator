@@ -21,7 +21,7 @@ from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import GZipMiddleware
 
-from . import __version__, apps, assets, backup, dates, fileops, inventory, playhead_index, plans, projects, rclone, rules, sessions, sfxlink, tags, xmp
+from . import __version__, apps, assets, backup, dates, fileops, inventory, psdfile, readonly, playhead_index, plans, projects, rclone, rules, sessions, sfxlink, tags, xmp
 from . import similar as similar_mod
 from .sheets import SheetError
 from . import stacks as stacks_mod
@@ -303,6 +303,7 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
     @app.exception_handler(apps.AppError)
     @app.exception_handler(sfxlink.LinkError)
     @app.exception_handler(inventory.InventoryError)
+    @app.exception_handler(readonly.ReadOnlyError)
     @app.exception_handler(sessions.ReceiveError)
     @app.exception_handler(TagError)
     @app.exception_handler(RuleError)
@@ -364,6 +365,20 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
         if watcher:
             watcher.sync()
         return _json({"id": rid, "path": p})
+
+    def _may_write(folder: str) -> None:
+        """New files may go into `folder` (else ReadOnlyError: the folder is read-only in Kurator)."""
+        if folder and str(folder).strip():
+            readonly.check(db, [os.path.normpath(os.path.abspath(os.path.expanduser(str(folder).strip().strip('"'))))])
+
+    @app.post("/api/roots/{root_id}/readonly")
+    def root_readonly(root_id: int, body: dict):
+        """{on}: Kurator changes nothing in this library folder (archives, research data)."""
+        try:
+            readonly.set_readonly(db, root_id, bool(body.get("on")))
+        except ValueError as e:
+            raise HTTPException(404, str(e)) from None
+        return _json({"ok": True, "readonly": bool(body.get("on"))})
 
     @app.delete("/api/roots/{root_id}")
     def remove_root(root_id: int):
@@ -902,6 +917,7 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
     def unity_settings(body: dict):
         """Sprite import settings for pictures inside Unity projects (edits / creates their .meta)."""
         from . import maps2d, unity
+        readonly.check_ids(db, list(body.get("ids") or [])[:5000], "change Unity import settings")
         from .projectdirs import engine_root
         files, outside = [], 0
         for fid in list(body.get("ids") or [])[:5000]:
@@ -988,7 +1004,7 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
 
     def _pdf_path(item_id: int) -> str:
         row = db.cat.execute("SELECT path FROM files WHERE id = ?", (item_id,)).fetchone()
-        if not row or os.path.splitext(row[0])[1].lower() not in (".pdf", ".ai", ".tif", ".tiff"):
+        if not row or os.path.splitext(row[0])[1].lower() not in (".pdf", ".ai", ".tif", ".tiff", ".psd", ".psb"):
             raise HTTPException(404)
         if not os.path.isfile(row[0]):
             raise HTTPException(404, "file is missing on disk")
@@ -997,14 +1013,20 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
     def _is_tiff(path: str) -> bool:
         return path.lower().endswith((".tif", ".tiff"))
 
+    def _is_psd(path: str) -> bool:
+        return path.lower().endswith((".psd", ".psb"))
+
     @app.get("/api/items/{item_id}/pages")
     def pdf_pages(item_id: int):
-        """Pages of a PDF (or PDF-based .ai) or a multi-page TIFF for paging in the viewer."""
+        """Pages of a PDF (or PDF-based .ai) or a multi-page TIFF; for Photoshop files the whole
+        picture, then each layer - for paging in the viewer."""
         from . import pdfpages, tiff
         path = _pdf_path(item_id)
         try:
+            if _is_psd(path):
+                return _json(psdfile.pages(path))
             return _json(tiff.pages(path) if _is_tiff(path) else pdfpages.pages(path))
-        except (pdfpages.PageError, tiff.TiffError) as e:
+        except (pdfpages.PageError, tiff.TiffError, psdfile.PsdError) as e:
             raise HTTPException(415, str(e)) from None
 
     @app.get("/api/items/{item_id}/page/{n}")
@@ -1012,9 +1034,10 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
         from . import pdfpages, tiff
         path = _pdf_path(item_id)
         try:
-            body = tiff.render(path, n, s) if _is_tiff(path) else pdfpages.render(path, n, s)
-        except (pdfpages.PageError, tiff.TiffError) as e:
-            raise HTTPException(404 if "no such page" in str(e) else 415, str(e)) from None
+            body = (psdfile.render(path, n, s) if _is_psd(path) else tiff.render(path, n, s) if _is_tiff(path)
+                    else pdfpages.render(path, n, s))
+        except (pdfpages.PageError, tiff.TiffError, psdfile.PsdError) as e:
+            raise HTTPException(404 if "no such" in str(e) else 415, str(e)) from None
         st = os.stat(path)
         return Response(body, media_type="image/webp",
                         headers={"Cache-Control": "private, max-age=600", "ETag": f'"{st.st_mtime_ns}-{st.st_size}-{n}-{s}"'})
@@ -1023,10 +1046,10 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
     def pdf_page_info(item_id: int, n: int):
         from . import pdfpages, tiff
         path = _pdf_path(item_id)
-        if _is_tiff(path):
+        if _is_tiff(path) or _is_psd(path):
             try:
-                p = tiff.pages(path)
-            except tiff.TiffError as e:
+                p = psdfile.pages(path) if _is_psd(path) else tiff.pages(path)
+            except (tiff.TiffError, psdfile.PsdError) as e:
                 raise HTTPException(415, str(e)) from None
             if not 0 <= n < p["count"]:
                 raise HTTPException(404, "no such page")
@@ -1035,6 +1058,72 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
             return _json(pdfpages.info(path, n))
         except pdfpages.PageError as e:
             raise HTTPException(404 if "no such page" in str(e) else 415, str(e)) from None
+
+    # -- Photoshop layers (psdfile.py) -----------------------------------------------
+    def _psd_path(item_id: int) -> str:
+        row = db.cat.execute("SELECT path FROM files WHERE id = ?", (item_id,)).fetchone()
+        if not row or not _is_psd(row[0]):
+            raise HTTPException(404)
+        if not os.path.isfile(row[0]):
+            raise HTTPException(404, "file is missing on disk")
+        return row[0]
+
+    @app.get("/api/items/{item_id}/layers")
+    def psd_layers(item_id: int):
+        try:
+            return _json(psdfile.layers(_psd_path(item_id)))
+        except psdfile.PsdError as e:
+            raise HTTPException(415, str(e)) from None
+
+    @app.post("/api/items/{item_id}/layers/export")
+    def psd_layers_export(item_id: int, body: dict):
+        """{folder, how: trimmed | canvas | ora, visible}: the layers as new files (never over others)."""
+        path = _psd_path(item_id)
+        folder = os.path.normpath(os.path.abspath(os.path.expanduser(str(body.get("folder") or "").strip().strip('"'))))
+        if not str(body.get("folder") or "").strip():
+            raise HTTPException(400, "Choose a folder for the layers")
+        how = str(body.get("how") or "trimmed")
+        if how not in ("trimmed", "canvas", "ora"):
+            raise HTTPException(400, "bad format")
+        _may_write(folder)
+        try:
+            out = psdfile.export(path, folder, how, bool(body.get("visible")))
+        except (psdfile.PsdError, OSError) as e:
+            raise HTTPException(415 if isinstance(e, psdfile.PsdError) else 500, str(e)) from None
+        fileops.remember_folder(db, folder)
+        if db.root_for(folder, None):
+            scanner.request_scan()
+        return _json(out)
+
+    psd_build: dict = {"running": False}
+
+    @app.post("/api/items/{item_id}/psd/build")
+    def psd_build_start(item_id: int):
+        """Put the layers together into the merged picture the file lacks (in the background)."""
+        path = _psd_path(item_id)
+        if psd_build.get("running"):
+            raise HTTPException(409, "Kurator is already putting a Photoshop file together")
+        psd_build.clear()
+        psd_build.update(running=True, id=item_id, started=time.time())
+
+        def work():
+            try:
+                psdfile.build(path)
+                if db.remake_files([item_id]):
+                    scanner.request_process()
+                psd_build["done"] = True
+            except (psdfile.PsdError, OSError) as e:
+                psd_build["error"] = str(e)
+            except Exception as e:  # noqa: BLE001 - shown in the panel
+                psd_build["error"] = f"{type(e).__name__}: {e}"
+            finally:
+                psd_build["running"] = False
+        threading.Thread(target=work, name="kurator-psd-build", daemon=True).start()
+        return _json(psd_build)
+
+    @app.get("/api/psd/build")
+    def psd_build_state():
+        return _json(psd_build)
 
     @app.get("/api/export/presets")
     def export_presets():
@@ -1051,6 +1140,7 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
 
     @app.post("/api/export/run")
     def export_run(body: dict):
+        _may_write(str(body.get("dest") or ""))
         out = exporter.start(_export_plan(body))
         fileops.remember_folder(db, str(body.get("dest") or ""))
         return _json(out)
@@ -1089,6 +1179,7 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
 
     @app.post("/api/dataset/run")
     def dataset_run(body: dict):
+        _may_write(str(body.get("dest") or ""))
         try:
             out = dataset_job.start(_dataset_plan(body))
         except dataset_mod.DatasetError as e:
@@ -1116,6 +1207,8 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
 
     @app.post("/api/sheets/contact")
     def sheet_contact(body: dict):
+        if not body.get("preview"):
+            _may_write(str(body.get("dest") or ""))
         pages = sheets.contact_sheet(
             db, list(body.get("ids") or []), page=str(body.get("page") or "A4"), landscape=bool(body.get("landscape")),
             dpi=max(72, min(_num(body.get("dpi")) or 150, 600)), width=_num(body.get("width")), height=_num(body.get("height")),
@@ -1131,6 +1224,8 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
 
     @app.post("/api/sheets/join")
     def sheet_join(body: dict):
+        if not body.get("preview"):
+            _may_write(str(body.get("dest") or ""))
         img = sheets.join(db, list(body.get("ids") or []), layout=str(body.get("layout") or "horizontal"),
                           columns=_num(body.get("columns")) or 3, gap=_num(body.get("gap")) or 0,
                           background=str(body.get("background") or "white"), transparent=bool(body.get("transparent")),
@@ -1145,6 +1240,8 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
 
     @app.post("/api/sheets/atlas")
     def sheet_atlas(body: dict):
+        if not body.get("preview"):
+            _may_write(str(body.get("dest") or ""))
         mode = str(body.get("mode") or "atlas")
         try:
             scale = float(body.get("scale") or 1)
@@ -1175,7 +1272,7 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
         return _json({"files": files, **stats})
 
     # -- lists of files and SHA-256 checksums (inventory.py) ----------------------------
-    lister = inventory.InventoryJob(db)
+    lister = inventory.InventoryJob(db, guard=lambda folder: _may_write(folder))
 
     def _ids(body: dict) -> list[int]:
         try:
@@ -1297,6 +1394,7 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
         dest = str(body.get("dest") or row[2]).strip()
         if not os.path.isdir(dest):
             raise HTTPException(400, "Choose an existing folder to save into")
+        _may_write(dest)
         stem = os.path.splitext(row[3])[0]
         name = str(body.get("name") or f"{stem}_{int(start // 60)}m{start % 60:05.2f}s".replace(".", "_"))
         try:
@@ -1624,6 +1722,7 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
         if body.zip is not None:
             if not plan["copies"]:
                 raise HTTPException(400, "Nothing to copy")
+            _may_write(plan["dest"])
             res = fileops.copy_to_zip(db, scanner, plan["copies"], plan["dest"], body.zip, body.clean, body.credit)
         else:
             res = fileops.execute_copies(db, scanner, plan["copies"], body.keep_tags, body.clean, body.credit)
@@ -1703,6 +1802,7 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
 
     @app.post("/api/fs/mkdir")
     def fs_mkdir(body: dict):
+        _may_write(str(body.get("parent") or ""))
         return _json({"path": fileops.make_folder(str(body.get("parent") or ""), str(body.get("name") or ""))})
 
     # -- files dropped onto the page (from Explorer / Finder / another app) -----------------
@@ -1743,6 +1843,7 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
         folder = os.path.normpath(os.path.abspath(os.path.expanduser(dest.strip().strip('"'))))
         if not dest.strip():
             raise HTTPException(400, "Choose a folder for the new files")
+        _may_write(folder)
         try:
             os.makedirs(folder, exist_ok=True)
         except OSError as e:
@@ -1844,6 +1945,8 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
 
     @app.post("/api/backups/{set_id}/restore")
     def restore_run(set_id: int, body: RestoreIn):
+        if body.folder:
+            _may_write(body.folder)
         return _json(jobs.start_restore(set_id, body.mode, body.folder))
 
     @app.get("/api/rclone")
@@ -2120,6 +2223,8 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
     @app.post("/api/ballistic/receive")
     async def ballistic_receive(request: Request, name: str = "session.zip"):
         """A session zip (the request body) from the /receive page: unpacked into the inbox folder."""
+        if sessions.inbox_folder(db):
+            _may_write(sessions.inbox_folder(db))
         import tempfile
         fd, tmp = tempfile.mkstemp(prefix="kurator-session-", suffix=".zip")
         size = 0
@@ -2142,6 +2247,8 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
     @app.post("/api/sfx/share")
     def sfx_share(body: dict):
         """{ids: [sounds] (none: new sounds), dest: folder for the results, tags: [ids], label} -> {url, ...}"""
+        if body.get("dest"):
+            _may_write(str(body["dest"]))
         return _json(sfxlink.create(db, f"http://127.0.0.1:{port}", list(body.get("ids") or []),
                                     str(body.get("dest") or ""), [int(t) for t in body.get("tags") or []],
                                     str(body.get("label") or "")))

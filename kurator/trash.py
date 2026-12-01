@@ -362,6 +362,8 @@ def delete_files(db: Database, scanner, ids: list[int], how: str | None = None, 
     batch_dirs: dict[str, str] = {}
     stamp = datetime.now().strftime("%Y-%m-%d_%H%M%S")
     now = time.time()
+    from . import readonly
+    ro = readonly.roots(db)
     with scanner.fs_lock:
         for fid in ids:
             row = _row(db, fid)
@@ -369,6 +371,9 @@ def delete_files(db: Database, scanner, ids: list[int], how: str | None = None, 
                 failed.append({"id": fid, "error": "not in catalog"})
                 continue
             path = row["path"]
+            if ro and readonly.which(db, path, ro):
+                failed.append({"id": fid, "path": path, "error": "read-only folder"})
+                continue
             if not os.path.isfile(path):
                 failed.append({"id": fid, "path": path, "error": "missing on disk"})
                 continue

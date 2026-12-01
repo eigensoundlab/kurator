@@ -38,6 +38,7 @@ export const api = {
   item: (id, signal) => req('GET', `/api/items/${id}`, undefined, signal),
   addRoot: (path, create = false) => req('POST', '/api/roots', { path, create }),
   removeRoot: (id) => req('DELETE', `/api/roots/${id}`),
+  setReadOnly: (id, on) => req('POST', `/api/roots/${id}/readonly`, { on }),
   scan: () => req('POST', '/api/scan', {}),
   // browsing & pins
   places: () => req('GET', '/api/fs/places'),
@@ -90,6 +91,10 @@ export const api = {
   checksumsRecord: (ids) => req('POST', '/api/inventory/record', { ids }),
   checksumsVerify: (ids, folders = []) => req('POST', '/api/inventory/verify', { ids, folders }),
   inventoryJob: () => req('GET', '/api/inventory/job'),
+  psdLayers: (id) => req('GET', `/api/items/${id}/layers`),
+  psdExport: (id, body) => req('POST', `/api/items/${id}/layers/export`, body),
+  psdBuild: (id) => req('POST', `/api/items/${id}/psd/build`, {}),
+  psdBuildState: () => req('GET', '/api/psd/build'),
   inventoryCancel: () => req('POST', '/api/inventory/cancel', {}),
   inventorySize: (ids) => req('POST', '/api/inventory/size', { ids }),
   renamePlan: (body) => req('POST', '/api/rename/plan', body),

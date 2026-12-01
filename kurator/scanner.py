@@ -9,16 +9,19 @@ import time
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, ThreadPoolExecutor, wait
 from concurrent.futures.process import BrokenProcessPool
 
-from . import dates, projectdirs
+from . import dates, projectdirs, psdfile
 from .db import Database
 from .handlers import handler_for
 from .processing import GRID_SIZE, heavy_jobs, process_file, set_heavy_limit
 
 
-def _init_worker(sem=None) -> None:
+def _init_worker(sem=None, psd_built: str | None = None) -> None:
     import signal
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     set_heavy_limit(sem)
+    if psd_built:                      # pictures built from Photoshop layers on request (psdfile.build)
+        from . import psdfile
+        psdfile.BUILT_DIR = psd_built
 
 SKIP_DIRS = {"$recycle.bin", "system volume information", "__pycache__", "node_modules", ".git", ".svn"}
 BATCH = 500
@@ -56,6 +59,7 @@ def _excluded(root: str, folder: str) -> bool:
 class Scanner:
     def __init__(self, db: Database, workers: int | None = None):
         self.db = db
+        psdfile.BUILT_DIR = os.path.join(db.data_dir, "psd-merged")
         self.workers = workers or max(1, (os.cpu_count() or 2) - 1)
         self._thread: threading.Thread | None = None
         self._again = threading.Event()          # a full rescan was requested while running
@@ -266,7 +270,7 @@ class Scanner:
             # parent's job (it cancels the queue instead of letting the pool break mid-file).
             ctx = mp.get_context("spawn")
             pool = ProcessPoolExecutor(max_workers=self.workers, mp_context=ctx,
-                                       initializer=_init_worker, initargs=(ctx.Semaphore(heavy_jobs(self.workers)),))
+                                       initializer=_init_worker, initargs=(ctx.Semaphore(heavy_jobs(self.workers)), psdfile.BUILT_DIR))
             try:
                 remaining = self._run_pool(pool, remaining)
             finally:

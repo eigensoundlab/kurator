@@ -170,8 +170,8 @@ def render_png(path: str, max_side: int = 8192) -> bytes:
     handler = handler_for(os.path.splitext(path)[1].lower())
     if handler is None or handler.kind != "image":
         raise ValueError("Only pictures can be copied")
-    if path.lower().endswith((".tif", ".tiff")) and os.path.getsize(path) > _tiff_big():
-        data = None                                    # read from disk as needed
+    if handler.streams or (path.lower().endswith((".tif", ".tiff")) and os.path.getsize(path) > _tiff_big()):
+        data = None                                    # read from disk as needed (PSD / PSB, big TIFFs)
     else:
         with open(path, "rb") as f:
             data = f.read()

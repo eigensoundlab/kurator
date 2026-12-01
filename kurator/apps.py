@@ -182,9 +182,12 @@ def open_with(db: Database, app_id: str, files: list[str], layout: str | None = 
         try:
             if layout == "tracks":
                 files = [handoff.reaper_project(list(zip(files[:200], durations or [None] * len(files))), out)]
+            elif len(files) == 1 and files[0].lower().endswith((".psd", ".psb")):   # a Photoshop file's own layers
+                from . import psdfile
+                files = [psdfile.to_ora(files[0], out)]
             else:
                 files = [handoff.openraster(files[:64], out)]
-        except (OSError, ValueError) as e:
+        except (OSError, ValueError) as e:   # (psdfile.PsdError is a ValueError)
             raise AppError(f"Could not put the files together: {e}") from None
     files = files[:MAX_FILES]
     kw: dict = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL,

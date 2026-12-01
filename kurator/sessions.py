@@ -490,9 +490,13 @@ class Unpacker:
     def offer(self, paths: list[str]) -> None:
         if not enabled(self.db):
             return
+        from . import readonly
+        ro = readonly.roots(self.db)
         for p in paths:
             if self.db.root_for(os.path.normpath(p), "library") is None:
                 continue                                  # a folder only browsed: nothing is unpacked there
+            if ro and readonly.which(self.db, p, ro):
+                continue                                  # read-only: the zip stays as it is
             try:
                 st = os.stat(p)
             except OSError:
