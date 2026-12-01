@@ -1,5 +1,7 @@
 # Kurator
 
+[![DOI](https://zenodo.org/badge/github/1443489136.svg)](https://doi.org/10.5281/zenodo.24717200)
+
 A fast, local asset manager for artists and game developers - and for researchers' pictures,
 scans and recordings. Browse thousands of sketches, renders, icons, textures and sounds, then tag,
 sort and move them comfortably. Every file keeps its **original date and metadata**.
@@ -1435,10 +1437,19 @@ cd desktop && npm ci && npm run tauri dev                            # the deskt
 
 ## Cite Kurator
 
-If Kurator helps your research, please cite it: GitHub's *Cite this repository* (right sidebar) gives
-APA and BibTeX from [`CITATION.cff`](CITATION.cff), and every release has its own DOI on Zenodo
-(metadata in [`.zenodo.json`](.zenodo.json)). Playhead analysis is described in
-[doi:10.5281/zenodo.24008128](https://doi.org/10.5281/zenodo.24008128).
+If Kurator helps your research, please cite it:
+
+> Sandner, D. (2026). *Kurator* (Version 0.20.0) [Computer software]. Zenodo.
+> https://doi.org/10.5281/zenodo.24717200
+
+- [**doi:10.5281/zenodo.24717200**](https://doi.org/10.5281/zenodo.24717200) stands for all
+  versions and always leads to the newest. Every release also has a DOI of its own (listed on that
+  Zenodo page): cite that one to name the exact version you used.
+- GitHub's *Cite this repository* (right sidebar) gives APA and BibTeX from
+  [`CITATION.cff`](CITATION.cff); Zenodo reads [`.zenodo.json`](.zenodo.json) for each release.
+- Author: Daniel Sandner, ORCID [0000-0002-1041-814X](https://orcid.org/0000-0002-1041-814X).
+- Playhead analysis is described in
+  [doi:10.5281/zenodo.24008128](https://doi.org/10.5281/zenodo.24008128).
 
 ## License
 

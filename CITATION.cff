@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-message: "If you use Kurator in your work, please cite it as below. Each release has its own DOI on Zenodo."
+message: "If you use Kurator in your work, please cite it as below. Each release also has its own DOI on Zenodo."
 type: software
 title: "Kurator"
 abstract: >-
@@ -11,6 +11,11 @@ authors:
   - family-names: "Sandner"
     given-names: "Daniel"
     orcid: "https://orcid.org/0000-0002-1041-814X"
+doi: 10.5281/zenodo.24717200
+identifiers:
+  - type: doi
+    value: 10.5281/zenodo.24717200
+    description: "Kurator, all versions (Zenodo concept DOI; leads to the newest release)"
 repository-code: "https://github.com/eigensoundlab/kurator"
 url: "https://github.com/eigensoundlab/kurator"
 license: Apache-2.0
