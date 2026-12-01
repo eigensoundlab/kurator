@@ -44,6 +44,8 @@ dependencies = [
 formats = [
     "pi-heif>=1.4.0",      # HEIC/HEIF decoding only (BSD-3, no GPL encoders)
     "pypdfium2>=5.14.0",   # PDF / Illustrator previews (Apache-2.0 / BSD-3)
+    "tifffile>=2025.5.10", # TIFF: float colour, pyramids in SubIFDs (OME-TIFF), large uncompressed scans (BSD-3)
+    "imagecodecs>=2025.3.30",   # TIFF compressions Pillow and tifffile lack: float predictor, ZSTD, LERC... (BSD-3, bundled codecs BSD / MIT / Apache)
 ]
 audit = ["pip-audit>=2.10"]
 ai = ["torch>=2.6", "torchvision>=0.21", "open-clip-torch>=3.3", "transformers>=5.0"]   # optional AI features (install.bat ai): images + sounds (CLAP)

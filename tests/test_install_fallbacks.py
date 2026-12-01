@@ -24,8 +24,9 @@ posix_only = pytest.mark.skipif(os.name == "nt", reason="stand-in tools are shel
 
 def test_extras_are_read_from_pyproject():
     got = install_extras.extras(["formats"])
-    assert [install_extras.name_of(r) for _, r in got] == ["pi-heif", "pypdfium2"]
-    assert all(r.startswith(("pi-heif>=", "pypdfium2>=")) for _, r in got)
+    assert [install_extras.name_of(r) for _, r in got] == ["pi-heif", "pypdfium2", "tifffile", "imagecodecs"]
+    assert all(r.startswith(("pi-heif>=", "pypdfium2>=", "tifffile>=", "imagecodecs>=")) for _, r in got)
+    assert all(install_extras.name_of(r) in install_extras.WHAT for _, r in got)
     assert {install_extras.name_of(r) for _, r in install_extras.extras(["3d"])} >= {"dracopy", "usd-core"}
     with pytest.raises(SystemExit):
         install_extras.extras(["nope"])
@@ -53,7 +54,7 @@ def test_install_goes_on_and_says_what_is_missing(monkeypatch, capsys):
     monkeypatch.setattr(install_extras.sys, "platform", "darwin")
     monkeypatch.setattr(install_extras, "why", lambda name: ("there is no ready-made pi-heif for Python 3.15 yet", "install Python 3.14 too"))
     assert install_extras.main(["formats"]) == 0
-    assert len(calls) == 2 and all("--only-binary=:all:" in c for c in calls)   # one by one, never compiling
+    assert len(calls) == 4 and all("--only-binary=:all:" in c for c in calls)   # one by one, never compiling
     out = capsys.readouterr().out
     assert "HEIC / HEIF pictures (iPhone photos): there is no ready-made pi-heif for Python 3.15 yet." in out
     assert "macOS decodes them itself" in out and "To get it: install Python 3.14 too." in out

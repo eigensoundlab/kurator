@@ -131,8 +131,8 @@ def test_checksums_recorded_verified_and_checked_without_kurator(env):
     size = c.post("/api/inventory/size", json={"ids": every}, headers=H).json()
     assert size["files"] == 3 and size["recorded"] == 0 and size["bytes"] > 0
     # a list with checksums records them, and writes a .sha256 file relative to the files' common folder
-    r = c.post("/api/inventory/export", json={"ids": every, "folder": str(tmp / "lists"), "name": "field", "format": "csv",
-                                              "checksums": True, "sums": True}, headers=H)
+    c.post("/api/inventory/export", json={"ids": every, "folder": str(tmp / "lists"), "name": "field", "format": "csv",
+                                          "checksums": True, "sums": True}, headers=H)
     res = job(c)["result"]
     assert res["checksums"] == 3 and res["base"] == str(lib / "field")
     sums = open(res["sums"], encoding="utf-8").read().splitlines()

@@ -32,7 +32,7 @@ MAX_PROBLEMS = 500
 
 # The columns of a list, in order (JSON uses the same names; tags are lists there)
 COLUMNS = ["path", "folder", "name", "ext", "kind", "size_bytes", "modified", "date", "date_source",
-           "width", "height", "pages_or_frames", "bit_depth", "duration_s", "sample_rate", "channels",
+           "width", "height", "pixel_size", "pages_or_frames", "bit_depth", "duration_s", "sample_rate", "channels",
            "loudness_lufs", "peak_dbfs", "tempo_bpm", "key", "camera", "gps_lat", "gps_lon", "gps_alt_m",
            "subjects", "projects", "status", "source_tags", "source", "author", "licence", "licence_url",
            "content_id", "sha256", "sha256_recorded", "kurator_id"]
@@ -226,15 +226,19 @@ def rows(db: Database, ids: list[int], gps: bool = True) -> list[dict]:
         exif = meta.get("exif") or {}
         camera = " ".join(str(exif.get(k, "")).strip() for k in ("Make", "Model") if exif.get(k)).strip()
         pos = None
+        geo = meta.get("geo") or {}
         if gps and kind in ("image", "audio", "video"):
             pos = (_gps_from_exif(path) if exif.get("GPS") else None) or _gps_from_sidecar(path)
+        if pos is None and geo.get("lat") is not None:          # a GeoTIFF in latitude / longitude: its centre
+            pos = (geo["lat"], geo["lon"], None)
         tg = tags.get(fid, {})
         fi = info.get(fid) or {}
         out.append({
             "path": path, "folder": folder, "name": name, "ext": ext.lstrip("."), "kind": kind, "size_bytes": size,
             "modified": _iso(mtime_ns / 1e9 if mtime_ns else None), "date": _iso(date_ts),
             "date_source": DATE_SOURCES.get(date_src or "", date_src or ""),
-            "width": w, "height": h, "pages_or_frames": meta.get("pages") or meta.get("frames"),
+            "width": w, "height": h, "pixel_size": (meta.get("science") or {}).get("pixel_size") or geo.get("pixel_size"),
+            "pages_or_frames": meta.get("pages") or meta.get("frames"),
             "bit_depth": meta.get("bits") or meta.get("bitdepth"), "duration_s": meta.get("duration"),
             "sample_rate": meta.get("samplerate"), "channels": meta.get("channels"),
             "loudness_lufs": meta.get("lufs"), "peak_dbfs": meta.get("peak_dbfs"), "tempo_bpm": meta.get("bpm"),

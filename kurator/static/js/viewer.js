@@ -124,7 +124,7 @@ export class Viewer {
     this.showSound(AUDIO.has(ext) ? it.ids[i] : null);
     this.findMaps(!this.is3d && !isVideo && !AUDIO.has(ext) ? it.ids[i] : null);
     this.findPrint(!this.is3d && !isVideo && !AUDIO.has(ext) ? it.ids[i] : null);
-    this.findPages((ext === 'pdf' || ext === 'ai') && it.v[i] !== 'e' ? it.ids[i] : null);
+    this.findPages((ext === 'pdf' || ext === 'ai' || ext === 'tif' || ext === 'tiff') && it.v[i] !== 'e' ? it.ids[i] : null);
     if (this.w && this.h) this.fitView();
     this.title.textContent = it.n[i];
     this.info.textContent = `${fmtNum(i + 1)} / ${fmtNum(it.ids.length)} · ${this.w && this.h ? `${this.w}×${this.h} · ` : ''}${fmtDate(it.d[i])}`
@@ -189,6 +189,7 @@ export class Viewer {
     if (!this.isOpen || this.items.ids[this.i] !== id || !d?.count) return;
     this.pdf = { id, ...d };
     this.root.classList.toggle('has-pages', d.count > 1);
+    if (d.count > 1 && !this.info.textContent.includes('[ ]: pages')) this.info.textContent += ' · [ ]: pages';   // multi-page TIFF
     if (d.count > 1 && this.fitted) this.fitView();
     this.paintPage();
   }
@@ -197,6 +198,7 @@ export class Viewer {
     if (!this.pdf) return;
     const lab = this.pdf.labels?.[this.page];
     this.pageLbl.value = lab || String(this.page + 1);
+    this.pageLbl.style.width = `${Math.max(3.2, Math.min(12, this.pageLbl.value.length * 0.62 + 1.2))}em`;   // "DAPI Z3" (TIFF hyperstacks)
     this.pageTotal.textContent = `/ ${fmtNum(this.pdf.count)}`;
   }
 

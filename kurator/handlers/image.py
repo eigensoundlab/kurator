@@ -7,9 +7,9 @@ import json
 import warnings
 from email.utils import parsedate_to_datetime
 
-from PIL import ExifTags, Image, features
+from PIL import ExifTags, Image, UnidentifiedImageError, features
 
-from .. import dates
+from .. import dates, tiff
 from . import Handler, Loaded, register
 from .common import mac_convert, mac_has
 
@@ -158,11 +158,17 @@ def load(data: bytes, path: str, target: int | None) -> Loaded:
             raise OSError("macOS could not decode this HEIC picture")
         img.format = "HEIF"
     else:
-        img = Image.open(io.BytesIO(data))
+        try:   # big TIFFs come without data (never read into memory whole): Pillow reads what it needs
+            img = Image.open(io.BytesIO(data) if data is not None else path)
+        except (UnidentifiedImageError, OSError):
+            if path.lower().endswith(tiff.EXTS):     # float colour, a compression Pillow lacks: tifffile
+                return tiff.load_fallback(data if data is not None else path, path, target)
+            raise
     meta: dict = {"format": img.format, "mode": img.mode}
     found: dict = {}
 
-    n_frames = getattr(img, "n_frames", 1)
+    is_tiff = img.format == "TIFF"
+    n_frames = getattr(img, "n_frames", 1) if not is_tiff else 1     # TIFF: pages, counted below
     if n_frames > 1:
         meta["frames"] = n_frames
     if "dpi" in img.info:
@@ -224,6 +230,24 @@ def load(data: bytes, path: str, target: int | None) -> Loaded:
         meta["generation"] = gen
 
     orig_size = img.size
+    if is_tiff:   # pages, pyramids, scientific data, ImageJ / OME / GeoTIFF facts (tiff.py)
+        try:
+            more, when, _n = tiff.info(img)
+            meta.update(more)
+            if when:
+                found["document"] = when
+            img, orig_size, note = tiff.page_image(data if data is not None else path, 0, target, img)
+            meta.update(note)
+        except tiff.TiffError as e:
+            meta.update(placeholder=True, preview_note=str(e))
+            from .common import placeholder
+            return Loaded(placeholder(".tif", "TIFF"), meta, found, None)
+    elif img.mode in ("I;16", "I;16B", "I;16L", "I;16N", "I", "F"):   # 16-bit PNG and friends: the same display rules
+        a = tiff.as_array(img)
+        if a is not None:
+            img, how = tiff.display(tiff.reduce(a, target))
+            if how:
+                meta["display"] = how
     # JPEG: let libjpeg decode at 1/2, 1/4 or 1/8 scale - much faster for thumbnails.
     if target and img.format == "JPEG":
         try:

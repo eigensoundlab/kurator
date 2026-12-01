@@ -181,6 +181,18 @@ export class Panel {
               el('span', { class: 'muted', text: `${x.role.replace('_', '/')}: ` }), x.name)))) : (m.mesh && m.model && m.model.textured === false ? el('tr', {}, el('th', { text: 'Textures' }), el('td', { class: 'muted', text: 'none assigned' })) : null),
         m.model?.dimensions?.length === 3 ? el('tr', {}, el('th', { text: 'Dimensions' }), el('td', { text: `${m.model.dimensions.join(' × ')}${m.model.unit ? ' ' + ({ millimeter: 'mm', centimeter: 'cm', meter: 'm', inch: 'in' }[m.model.unit] || m.model.unit) : ''}` })) : null,
         m.pages ? el('tr', {}, el('th', { text: 'Pages' }), el('td', { text: String(m.pages) })) : null,
+        m.science ? el('tr', {}, el('th', { text: m.science.format, title: 'What the microscope / ImageJ wrote into the file' }), el('td', { text: [
+          m.science.pixel_size ? `pixel ${m.science.pixel_size}` : null, m.science.z_step ? `z step ${m.science.z_step}` : null,
+          m.science.interval ? `every ${m.science.interval}` : null,
+          ...Object.entries(m.science.dims || { C: m.science.channels, Z: m.science.slices, T: m.science.frames })
+            .filter(([, v]) => v > 1).map(([k, v]) => `${v} ${{ C: 'channels', Z: 'slices', T: 'time points' }[k]}`),
+          m.science.channel_names?.filter(Boolean).join(', ') || null, m.science.objective, m.science.microscope, m.science.data].filter(Boolean).join(' · ') })) : null,
+        m.geo ? el('tr', {}, el('th', { text: 'GeoTIFF', title: 'Map position written into the file' }), el('td', { text: [m.geo.crs,
+          m.geo.pixel_size ? `pixel ${m.geo.pixel_size}` : null, m.geo.lat != null ? `centre ${m.geo.lat}, ${m.geo.lon}` : m.geo.centre ? `centre ${m.geo.centre.join(', ')}` : null].filter(Boolean).join(' · ') })) : null,
+        m.display ? el('tr', {}, el('th', { text: 'Shown', title: 'How the data is shown - the file itself is not changed' }), el('td', { class: 'muted', text:
+          m.display.contrast === 'auto' ? `with automatic contrast: ${m.display.range.join(' – ')} as black – white (data ${m.display.data.join(' – ')})`
+            : m.display.contrast === 'empty' ? 'no valid values (all NaN)' : `${m.display.contrast}${m.display.data ? `, data ${m.display.data.join(' – ')}` : ''}` })) : null,
+        m.level ? el('tr', {}, el('th', { text: 'Preview' }), el('td', { class: 'muted', text: `from the ${m.level.join('×')} copy stored inside (a pyramid) - fast for large files` })) : null,
         m.texture ? el('tr', {}, el('th', { text: 'Texture' }), el('td', { text: [m.texture, m.levels > 1 ? `${m.levels} mip levels` : null,
           m.channels && typeof m.channels === 'string' && m.format === 'KTX2' ? `${m.channels} channels` : null, m.cubemap ? 'cubemap' : null,
           m.layers ? `${m.layers} layers` : null, m.srgb ? 'sRGB' : null, m.alpha ? 'alpha' : null, m.hdr ? 'HDR' : null].filter(Boolean).join(' · ') })) : null,
@@ -197,7 +209,7 @@ export class Panel {
           el('td', {}, d.twins.slice(0, 6).map((t) => el('div', {}, el('a', { href: '#', class: 'twin', title: t.path, text: t.path,
             onclick: (e) => { e.preventDefault(); this.app.openPath(t.path.replace(/[\\/][^\\/]*$/, '')); } }))),
           d.twins.length > 6 ? el('div', { class: 'muted small', text: `… ${d.twins.length - 6} more` }) : null)) : null,
-        el('tr', {}, el('th', { text: 'File' }), el('td', { text: `${fmtBytes(d.size)} · ${(m.format || d.ext.slice(1)).toUpperCase()}${m.mode ? ' · ' + m.mode : ''}${m.frames ? ` · ${m.frames} frames` : ''}` })),
+        el('tr', {}, el('th', { text: 'File' }), el('td', { text: `${fmtBytes(d.size)} · ${(m.format || d.ext.slice(1)).toUpperCase()}${m.mode ? ' · ' + m.mode : ''}${m.frames ? ` · ${m.frames} frames` : ''}${m.compression && m.compression !== 'none' ? ` · ${m.compression}` : ''}${m.tiled ? ' · tiled' : ''}` })),
         d.checksum ? el('tr', {}, el('th', { text: 'SHA-256', title: 'Checksum recorded by Kurator (right-click → Checksums to verify it) - click to copy' }),
           el('td', { class: d.checksum.result === 'changed' || d.checksum.result === 'missing' ? 'err' : '',
             title: `${d.checksum.sha256}\nrecorded ${d.checksum.recorded}${d.checksum.verified ? `\nchecked ${d.checksum.verified}: ${d.checksum.result}` : ''}`,

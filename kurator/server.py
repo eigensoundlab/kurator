@@ -988,28 +988,32 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
 
     def _pdf_path(item_id: int) -> str:
         row = db.cat.execute("SELECT path FROM files WHERE id = ?", (item_id,)).fetchone()
-        if not row or os.path.splitext(row[0])[1].lower() not in (".pdf", ".ai"):
+        if not row or os.path.splitext(row[0])[1].lower() not in (".pdf", ".ai", ".tif", ".tiff"):
             raise HTTPException(404)
         if not os.path.isfile(row[0]):
             raise HTTPException(404, "file is missing on disk")
         return row[0]
 
+    def _is_tiff(path: str) -> bool:
+        return path.lower().endswith((".tif", ".tiff"))
+
     @app.get("/api/items/{item_id}/pages")
     def pdf_pages(item_id: int):
-        """Pages of a PDF (or PDF-based .ai) for paging in the viewer."""
-        from . import pdfpages
+        """Pages of a PDF (or PDF-based .ai) or a multi-page TIFF for paging in the viewer."""
+        from . import pdfpages, tiff
+        path = _pdf_path(item_id)
         try:
-            return _json(pdfpages.pages(_pdf_path(item_id)))
-        except pdfpages.PageError as e:
+            return _json(tiff.pages(path) if _is_tiff(path) else pdfpages.pages(path))
+        except (pdfpages.PageError, tiff.TiffError) as e:
             raise HTTPException(415, str(e)) from None
 
     @app.get("/api/items/{item_id}/page/{n}")
     def pdf_page(item_id: int, n: int, s: int = Query(1600, ge=16, le=8000)):
-        from . import pdfpages
+        from . import pdfpages, tiff
         path = _pdf_path(item_id)
         try:
-            body = pdfpages.render(path, n, s)
-        except pdfpages.PageError as e:
+            body = tiff.render(path, n, s) if _is_tiff(path) else pdfpages.render(path, n, s)
+        except (pdfpages.PageError, tiff.TiffError) as e:
             raise HTTPException(404 if "no such page" in str(e) else 415, str(e)) from None
         st = os.stat(path)
         return Response(body, media_type="image/webp",
@@ -1017,9 +1021,18 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
 
     @app.get("/api/items/{item_id}/page/{n}/info")
     def pdf_page_info(item_id: int, n: int):
-        from . import pdfpages
+        from . import pdfpages, tiff
+        path = _pdf_path(item_id)
+        if _is_tiff(path):
+            try:
+                p = tiff.pages(path)
+            except tiff.TiffError as e:
+                raise HTTPException(415, str(e)) from None
+            if not 0 <= n < p["count"]:
+                raise HTTPException(404, "no such page")
+            return _json({"index": n, "width": p["pages"][n][0], "height": p["pages"][n][1]})
         try:
-            return _json(pdfpages.info(_pdf_path(item_id), n))
+            return _json(pdfpages.info(path, n))
         except pdfpages.PageError as e:
             raise HTTPException(404 if "no such page" in str(e) else 415, str(e)) from None
 

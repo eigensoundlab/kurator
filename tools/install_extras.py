@@ -29,6 +29,8 @@ NEWEST_TESTED = (3, 14)          # the newest Python every package has ready-mad
 WHAT = {
     "pi-heif": "HEIC / HEIF pictures (iPhone photos)",
     "pypdfium2": "PDF and Illustrator previews",
+    "tifffile": "TIFF with float colour, pyramids (slides, OME-TIFF), large scans",
+    "imagecodecs": "compressed float TIFF and rarer TIFF compressions",
     "dracopy": "Draco-compressed glTF",
     "usd-core": "binary USD files",
     "texture2ddecoder": "compressed textures in glTF / USD",

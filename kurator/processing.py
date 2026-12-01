@@ -55,6 +55,11 @@ def _maybe_heavy(on: bool):
         gc.collect()
 
 
+def _tiff_big() -> int:
+    from .tiff import BIG
+    return BIG
+
+
 def file_hash(data: bytes) -> str:
     return hashlib.blake2b(data, digest_size=16).hexdigest()
 
@@ -165,8 +170,11 @@ def render_png(path: str, max_side: int = 8192) -> bytes:
     handler = handler_for(os.path.splitext(path)[1].lower())
     if handler is None or handler.kind != "image":
         raise ValueError("Only pictures can be copied")
-    with open(path, "rb") as f:
-        data = f.read()
+    if path.lower().endswith((".tif", ".tiff")) and os.path.getsize(path) > _tiff_big():
+        data = None                                    # read from disk as needed
+    else:
+        with open(path, "rb") as f:
+            data = f.read()
     loaded = handler.load(data, path, max_side)
     img = loaded.image
     if img is None or loaded.meta.get("placeholder"):
@@ -196,7 +204,8 @@ def process_file(path: str, sizes: tuple[int, ...] = (GRID_SIZE,)) -> dict:
         if handler is None:
             raise ValueError(f"unsupported type {ext}")
         with _maybe_heavy(handler.kind == "model" or st.st_size > HEAVY_BYTES):
-            if handler.streams:   # videos: hash in chunks, never hold the whole file in memory
+            big_tiff = ext in (".tif", ".tiff") and st.st_size > _tiff_big()
+            if handler.streams or big_tiff:   # videos, big TIFFs: hash in chunks, never hold the whole file in memory
                 h = hashlib.blake2b(digest_size=16)
                 with open(path, "rb") as f:
                     for chunk in iter(lambda: f.read(8 << 20), b""):
