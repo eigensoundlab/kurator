@@ -1,10 +1,10 @@
 # Kurator
 
-A fast, local asset manager for artists and game developers. Browse thousands of sketches, renders,
-icons and textures, then tag, sort and move them comfortably. Every file keeps its **original date
-and metadata**.
+A fast, local asset manager for artists and game developers - and for researchers' pictures,
+scans and recordings. Browse thousands of sketches, renders, icons, textures and sounds, then tag,
+sort and move them comfortably. Every file keeps its **original date and metadata**.
 
-> Status: **v0.19 (alpha).** Browsing, tagging with groups (subjects, projects, status, source), safe
+> Status: **v0.20 (alpha).** Browsing, tagging with groups (subjects, projects, status, source), safe
 > moving, copying, renaming and deleting with undo, move rules, XMP sidecars, live folder updates,
 > backups to disks and to the cloud (Google Drive and others via rclone), vector/document/art-app
 > previews, sound files with a **waveform view, loudness, tempo and key**, 3D models (previews and a
@@ -12,8 +12,10 @@ and metadata**.
 > projects you work inside, similar images, version stacks, colour and shape filters, a timeline,
 > sprite sheets and texture atlases, a **lit preview for 2D art with normal/glow/depth maps**, **print
 > previews (CMYK inks, ink limit, proofing, PDF boxes and spot colours)**, **Unity sprite import
-> settings**, **Basis Universal KTX2 and HDR (EXR) textures**, **PDF page browsing**, **source /
-> author / licence** per file, **training-dataset export**, a **right-click menu with Open with**
+> settings**, **Basis Universal KTX2 and HDR (EXR) textures**, **PDF page browsing**, **TIFF pages,
+> pyramids and scientific data**, **Photoshop layers (PSD / PSB)**, **source / author / licence** per
+> file, **lists of files (CSV / JSON) with SHA-256 checksums and verification**, **read-only folders**
+> for archives, **training-dataset export**, recording plans and sessions from a phone, a **right-click menu with Open with**
 > (also sounds as one REAPER project, pictures as layers in Krita), sounds to and from
 > **[SFX Workbench](https://eigensoundlab.github.io/SFXWorkbench/)**, a **desktop app** for Windows,
 > macOS and Linux that **installs Kurator by itself**, update notices, optional **Playhead analysis**
@@ -156,8 +158,8 @@ Nothing ticked means all types. The choice is remembered.
 
 | Group | Extensions | Preview |
 |---|---|---|
-| Images | jpg jpeg jfif jpe png webp gif bmp tif tiff avif **heic heif** jp2 j2k jpx qoi ico icns pcx sgi rgb ppm pgm pbm pnm | full (HEIC via pi-heif, decode only) |
-| Work files | **psd**, kra, ora, **procreate**, **clip** (Clip Studio), afphoto, xcf, sai, sai2, mdp, pdn | the embedded preview the app saved; Affinity/SAI/… show a card unless Windows has a thumbnail for them |
+| Images | jpg jpeg jfif jpe png webp gif bmp **tif tiff** avif **heic heif** jp2 j2k jpx qoi ico icns pcx sgi rgb ppm pgm pbm pnm | full (HEIC via pi-heif, decode only); TIFF: pages, pyramids, 16/32-bit and float data ([below](#tiff-and-photoshop-files)) |
+| Work files | **psd psb** (merged picture and layers), kra, ora, **procreate**, **clip** (Clip Studio), afphoto, xcf, sai, sai2, mdp, pdn | the embedded preview the app saved; Affinity/SAI/… show a card unless Windows has a thumbnail for them |
 | Vector | **svg svgz** (resvg), **ai** (PDF-based Illustrator files), **eps** (embedded preview; Ghostscript if installed), **cdr** (embedded thumbnail), afdesign, fig, sketch, xd | rendered or embedded |
 | Documents | **pdf** (first page; the viewer pages through all of them, pdfium), **indd** (XMP thumbnail), afpub, sla | first page / embedded |
 | Game textures | tga, dds, blp, **ktx2**, **exr**, **hdr** | full; KTX2: uncompressed, BC1–7, **Basis Universal ETC1S and UASTC** (Kurator's own decoder), ETC2/EAC and ASTC (3D add-on), Zstd/zlib supercompression, newer Basis formats through the `basisu` tool if installed; OpenEXR (none/RLE/ZIP, scanline or tiled) and Radiance HDR tone-mapped |
@@ -166,7 +168,8 @@ Nothing ticked means all types. The choice is remembered.
 | Audio | wav, mp3, ogg, oga, opus, flac, m4a, aac, aif/aiff/aifc, caf, w64, rf64, wma | waveform |
 
 - **Licences:** everything is permissively licensed (pdfium BSD/Apache, resvg MIT, libheif via
-  pi-heif LGPL as a separate library, libsndfile LGPL as a separate library). There is no GPL code.
+  pi-heif LGPL as a separate library, libsndfile LGPL as a separate library, tifffile and
+  imagecodecs BSD, psd-tools MIT). There is no GPL code.
   CorelDRAW, Affinity and InDesign files are never parsed beyond their embedded previews.
 - **Basis Universal textures:** ETC1S and UASTC need nothing extra. The newest Basis formats
   (UASTC HDR, XUASTC) and HDR ASTC need the official `basisu` tool from the Basis Universal
@@ -713,6 +716,33 @@ chip per filter (× removes it, *Clear filters* removes all but the project).
 - **PDF pages:** the viewer pages through multi-page PDFs and Illustrator files (`[` `]` or Page
   Up/Down, or type a page number). Zooming in renders the page again, so it stays sharp.
 
+### TIFF and Photoshop files
+
+- **Scientific TIFF:** 16- and 32-bit greys that use only part of their range (a 12-bit camera in a
+  16-bit file, temperatures or heights in floats) are shown with **automatic contrast**, as ImageJ /
+  Fiji opens them; data that fills its range (16-bit height maps) stays linear. The side panel says
+  how a picture is shown (*Shown: 200 – 3680 as black – white*) - the file is never changed.
+- **What the file says:** ImageJ and **OME-TIFF** pixel size, z step, channels, slices and time
+  points, channel names, objective and microscope; **GeoTIFF** coordinate system, pixel size and
+  centre (a GeoTIFF in latitude / longitude gives its centre as the GPS position in lists).
+- **Pages:** multi-page TIFFs page through in the viewer (`[` `]`); hyperstacks are labelled
+  *C2 Z5* (or with the channel's name). Zooming into a large TIFF renders it again, sharper.
+- **Large files:** a big TIFF is never read into memory whole. Previews come from the reduced-size
+  copies stored inside (pyramids of scans and slides, GeoTIFF overviews, OME SubIFDs) - they are
+  not pages - and big uncompressed pages are sampled from disk.
+- **Float colour** (32-bit renders) is tone-mapped like EXR; it and rarer compressions need
+  tifffile and imagecodecs, which the installer adds (without them the card says so).
+- **Photoshop PSD and PSB:** Kurator reads the merged picture itself, row by row, so a
+  several-gigabyte PSB costs little memory (8 / 16 bit; RGB, CMYK through the file's profile,
+  greyscale). Files saved without one (*Maximize Compatibility* off) show Photoshop's small
+  thumbnail; **Build the full picture** (side panel) puts the layers together on request - the
+  file is not changed.
+- **Layers:** the side panel lists them as Photoshop does (groups, hidden layers, opacity, blend
+  modes, masks); click one, or use `[` `]` in the viewer, to see each layer on its own.
+  **Export layers…** (side panel or right-click) saves them as PNG files - cut to their pixels or
+  the whole canvas, numbered from the bottom so sorting by name gives the stacking order - or as one
+  **OpenRaster** file for Krita, GIMP and MyPaint, with groups, positions, opacity and blend modes.
+
 ### Source, author and licence
 
 - The side panel's **Source & licence** holds where a file came from (a URL, a shop, a book), who
@@ -725,6 +755,30 @@ chip per filter (× removes it, *Clear filters* removes all but the project).
 - The fields are stored in **XMP sidecars** (`dc:source`, `dc:creator`, `dc:rights`,
   `xmpRights:WebStatement`), in project-export and dataset manifests, and follow files moved
   outside Kurator.
+
+### Lists, checksums and read-only folders (research data and archives)
+
+- **List of files** (right-click → *List and checksums*, the empty grid, or *Files ▾*): the
+  selection or everything in the view as **CSV** (opens in Excel and LibreOffice, reads in R and
+  pandas) or **JSON**. One row per file: path, size, modified date, the file's date *and where it
+  came from* (in the file, file name, a guess), picture size, pixel size, pages, bit depth, sound
+  length, sample rate, channels, loudness, tempo and key, camera, **GPS position** (EXIF or an XMP
+  sidecar), tags by group, source, author, licence and its link, content id. An existing list is
+  never overwritten.
+- **SHA-256 checksums:** tick *SHA-256 checksum of each file* and the list gets one per file, plus a
+  **.sha256** file beside it that `sha256sum -c` (Linux, Git Bash) or `shasum -a 256 -c` (macOS)
+  checks without Kurator. Kurator keeps the checksums too (by path; its own moves and renames carry
+  them along); unchanged files are not read again.
+- **Verify checksums** (selection, or right-click a folder → *Verify checksums in this folder*):
+  reads the files again - *unchanged*, *changed*, *missing* (moved or deleted outside Kurator, or a
+  drive not connected), *without a checksum*. Select the changed files, accept the changes (record
+  again), or record the files that have none. The side panel shows a file's SHA-256 and its last
+  check. It finds bit rot, a sync gone wrong or an accidental save.
+- **Read-only folders:** right-click a library folder → **Read-only (archive)**. Kurator still
+  catalogues, previews, tags (in its own catalog), searches, lists and checksums it and copies out of
+  it, but changes nothing inside: moves, renames and deletions leave its files out (*read-only
+  folder*), no XMP sidecars, no new files or folders. The sidebar marks it.
+- **Cite Kurator** in a paper: see [below](#cite-kurator).
 
 ### Game projects and code repositories
 
@@ -1173,6 +1227,10 @@ kurator/
   pdfpages.py      PDF pages for the viewer (sizes, rendering at any size, page boxes)
   basisu.py        Basis Universal ETC1S + UASTC decoder (port of the official transcoder)
   fileinfo.py      source / author / licence per file, licence names and links, search terms
+  inventory.py     lists of files (CSV / JSON), SHA-256 checksums: record, verify, .sha256 files
+  readonly.py      read-only library folders: Kurator changes nothing in them
+  tiff.py          TIFF: pages, pyramids, scientific data shown with contrast, ImageJ / OME / GeoTIFF facts
+  psdfile.py       Photoshop PSD / PSB: merged picture row by row, thumbnail, layers (psd-tools), OpenRaster
   dataset.py       training datasets: captions, dedupe, resize, train/val split
   atlas.py         sprite sheets and packed texture atlases (+ TexturePacker JSON)
   audio_analysis.py  loudness (BS.1770), tempo, key, waveform data and spectrograms (whole or a part)
@@ -1184,7 +1242,8 @@ kurator/
   backup_targets.py  targets: local folders, cloud (rclone remote control API)
   rclone.py        rclone detection, one background daemon (loopback + random password), Google Drive connect
   handlers/        one module per file family; add a module to support a new format
-    image.py       Pillow formats (+ HEIC) + EXIF/XMP/PNG text/AI parameters
+    image.py       Pillow formats (+ HEIC) + EXIF/XMP/PNG text/AI parameters; TIFF through tiff.py
+    photoshop.py   PSD / PSB previews (psdfile.py)
     krita.py       .kra / .ora
     artapps.py     Procreate, Clip Studio, CorelDRAW (embedded previews)
     vector.py      SVG (resvg), PDF/AI (pdfium), EPS, InDesign
@@ -1209,6 +1268,8 @@ kurator/
     js/ctxmenu.js          the right-click menu (the page's, or the system's in the desktop app)
     js/sfxdlg.js           Send to SFX Workbench, and the note when something comes back
     js/blenddlg.js         a .blend file's materials, meshes and scene (read by Blender)
+    js/inventorydlg.js     lists of files, recording and verifying checksums
+    js/psdui.js            Photoshop layers in the side panel, Export layers, Build the full picture
     js/updatedlg.js        "a newer Kurator": what is new, Update now in the desktop app
     js/shell.js            what the desktop app adds: drops with paths, dragging out, native menus
     js/playhead.js         optional Playhead analysis: documents, worker queue, batches, grid strips
@@ -1269,6 +1330,11 @@ Blender-rendered previews for `.glb/.fbx/.obj`) will plug in the same way.
   (a fuzz test feeds it damaged files). The optional `basisu` tool runs as a separate process
   with a time limit, on a temporary copy. The frontend has
   **zero** third-party dependencies.
+- **TIFF and Photoshop files** are only read, never written: by Pillow, Kurator's own reader for
+  Photoshop's merged picture (row by row, with the sizes the header gives), and the optional
+  tifffile / imagecodecs / psd-tools. OME-XML with a DTD or entities is refused; a big TIFF without a
+  smaller copy inside is decoded only up to 800 megapixels. A merged picture Kurator builds from
+  layers is kept in its data folder (`psd-merged`).
 - **Updates:** Kurator asks `api.github.com` for the latest release once a day (nothing is sent but
   the request); ⚙ Settings → *Updates* turns it off. Errors in the page are written to Kurator's own
   log (the console, or `kurator-server.log` in the desktop app), nowhere else.
@@ -1360,9 +1426,12 @@ cd desktop && npm ci && npm run tauri dev                            # the deskt
 21. ~~Desktop app (Tauri): native window, drops with paths, drag files out, right-click menu, Open with,
     installers~~ ✅ 0.19; ~~the app installs Kurator itself, update notices, SFX Workbench link, Blender
     material report and renders~~ ✅ 0.19.1
-22. **Next:** an *Inspect* panel for 3D (UV layout over the texture with overlaps and flipped islands,
+22. ~~Recording plans and sessions from a phone (Ballistic Foley Lab, Kurator Capture); research and
+    archives: lists of files (CSV / JSON), SHA-256 checksums and verification, read-only folders,
+    citation metadata; TIFF pages, pyramids and scientific data; Photoshop layers and PSB~~ ✅ 0.20
+23. **Next:** an *Inspect* panel for 3D (UV layout over the texture with overlaps and flipped islands,
     texel density, scale and mesh checks), HDRI environments in the 3D viewer, SFX Workbench in a
-    window of the desktop app.
+    window of the desktop app; FITS (astronomy) if asked for.
 
 ## Cite Kurator
 

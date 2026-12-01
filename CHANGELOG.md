@@ -2,7 +2,32 @@
 
 Full release notes for each version are in [`docs/releases`](docs/releases).
 
-## Unreleased
+## 0.20.0 – Research and archives, TIFF and Photoshop layers, recording sessions from a phone
+- **Lists of files (CSV / JSON).** The selection or the whole view as a table for a spreadsheet, R or
+  pandas: path, size, dates and where each date came from, picture and sound facts, pixel size,
+  camera, GPS position (EXIF or XMP sidecar), tags by group, source / author / licence, content id.
+  Never over another file; in the background with progress.
+- **SHA-256 checksums and verification.** Lists can carry a checksum per file and a `.sha256` file
+  that `sha256sum -c` / `shasum -a 256 -c` checks without Kurator. Kurator keeps them (by path; its
+  own moves and renames carry them along) and *Verify checksums* - for the selection or a whole folder
+  - reports unchanged, changed, missing and unrecorded files; select the changed ones or accept them.
+  The side panel shows a file's checksum and its last check.
+- **Read-only folders.** Right-click a library folder → *Read-only (archive)*: Kurator still
+  catalogues, previews, tags (in its catalog), lists, checksums and copies out of it, and changes
+  nothing inside - no moves, renames, deletions, sidecars or new files.
+- **TIFF for science and print.** 16- / 32-bit and float greys shown with automatic contrast when
+  they use part of their range; float colour tone-mapped; ImageJ, OME-TIFF and GeoTIFF facts in the
+  side panel (pixel size, channels, slices, objective, coordinate system, centre); multi-page TIFFs
+  and hyperstacks page through in the viewer; pyramids of large scans, slides and GeoTIFFs make the
+  previews; big TIFFs are never read into memory whole. tifffile and imagecodecs join the `formats`
+  extra.
+- **Photoshop layers and PSB.** The merged picture is read row by row (PSB too, 8 / 16 bit, CMYK
+  through its profile); files saved without one show Photoshop's thumbnail until *Build the full
+  picture* puts the layers together. The side panel lists the layers; the viewer shows each alone
+  (`[` `]`); *Export layers…* saves PNGs or one OpenRaster file (Krita, GIMP, MyPaint). psd-tools
+  joins the `formats` extra.
+- **Cite Kurator:** `CITATION.cff` (GitHub's *Cite this repository*) and `.zenodo.json` (a DOI for
+  every release on Zenodo).
 - **Recording plans and sessions from a phone (Ballistic Foley Lab).** *Recording plan…* on a project
   (or *Recording plans…* on the grid and in ⚙ Settings): shots to record, each with tags, takes and an
   optional UCS category, sent to a phone as a QR code or link that opens Ballistic Foley Lab's Record
