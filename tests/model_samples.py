@@ -349,6 +349,29 @@ def skp_with_png() -> bytes:
     return b"\xff\xfe\xff\x0eSketchUp Model" + b"\0" * 300 + png.getvalue() + b"\0" * 200
 
 
+def _jpeg(size, color) -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", size, color).save(out, "JPEG")
+    return out.getvalue()
+
+
+def c4d(variant: str = "preview") -> bytes:
+    """Cinema 4D header as R20+ writes it ("QC4D"), with the viewport preview at offset 45 when saved;
+    "legacy" is an older "XC4D" file whose only JPEG is a material swatch further in."""
+    import struct
+    if variant == "legacy":
+        swatch = _jpeg((90, 90), (40, 120, 40))
+        return (b"XC4DC4D6\x01\x00\x01\xad\xeb" + b"\0" * 400 + b"\x81" + struct.pack(">I", len(swatch))
+                + swatch + b"\0" * 200)
+    head = b"QC4DC4D6\x00\x1e\xea\xd8\x00\x01\x00\x01\xad\xeb\x00\x00\x00\x00\x01\x00\x01\xad\xc8\x00\x00\x00\x02\x0f\x00\x1e\xea\xd8\x15\x00"
+    if variant == "none":
+        return head + b"\x15\x00\x02\x01" + b"\0" * 300
+    preview = _jpeg((500, 300), (200, 90, 30))
+    out = head + b"\x15\x01\x81" + struct.pack(">I", len(preview))
+    assert len(out) == 45
+    return out + preview + b"\0" * 200
+
+
 def write_all(folder: str) -> dict[str, int]:
     """Write every sample; returns {file name: expected triangles (0 = no geometry)}."""
     import os
@@ -389,6 +412,9 @@ def write_all(folder: str) -> dict[str, int]:
     w("scene_v5.blend", blend("v5"), 0)
     w("scene.blend1", blend("plain"), 0)
     w("house.skp", skp_with_png(), 0)
+    w("scene.c4d", c4d("preview"), 0)
+    w("scene_nopreview.c4d", c4d("none"), 0)
+    w("scene_legacy.c4d", c4d("legacy"), 0)
     w("rig.ma", b"//Maya ASCII 2024 scene\nrequires maya \"2024\";\n", 0)
     return exp
 

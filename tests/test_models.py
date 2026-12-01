@@ -84,6 +84,11 @@ def test_previews_and_metadata(samples):
     assert load("scene.glb").meta["preview"] == "rendered" and load("scene.glb").meta["model"]["triangles"] == 18
     assert load("house.skp").meta["preview"] == "embedded"
     assert load("rig.ma").meta["placeholder"] is True
+    c4d = load("scene.c4d")
+    assert c4d.meta["preview"] == "embedded" and c4d.image.size == (500, 300)
+    assert c4d.image.getpixel((250, 150))[0] > 150          # the saved preview, not a card
+    for name in ("scene_nopreview.c4d", "scene_legacy.c4d"):   # no scene preview: a swatch is not one
+        assert load(name).meta.get("placeholder") is True, name
 
 
 @pytest.mark.parametrize("name,version,comp", [("scene.blend", "4.5", None), ("scene_zstd.blend", "4.5", "zstd"),
