@@ -38,4 +38,6 @@ def main(path: str, job: str) -> str:
 
 
 if __name__ == "__main__":
-    sys.stdout.write(main(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else "tests"))
+    # UTF-8 whatever the console's code page: on Windows runners stdout is cp1252, which has no ❌ and
+    # would end the step before it reports anything (the run summary file is read as UTF-8)
+    sys.stdout.buffer.write(main(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else "tests").encode("utf-8"))
