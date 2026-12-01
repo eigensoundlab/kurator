@@ -1,10 +1,9 @@
 """HDR pictures: OpenEXR (.exr) and Radiance (.hdr), shown tone-mapped.
 
-* OpenEXR: single-part scanline or tiled files, uncompressed, RLE, ZIPS and ZIP compression (the
-  defaults of Blender, Nuke, Houdini, Substance and most renderers), half/float/uint channels.
-  Colour (R, G, B, A, also inside layers like "beauty.R"), luminance (Y), or any other single
-  channel (depth Z, masks) shown from its own minimum to maximum. PIZ, PXR24, B44 and DWA
-  compressed files get a card that says so.
+* OpenEXR: Kurator's own reader for single-part scanline or tiled files, uncompressed, RLE, ZIPS
+  and ZIP compression (the defaults of Blender, Nuke, Houdini, Substance and most renderers),
+  half/float/uint channels, a row/column stride at a time. PIZ, PXR24, B44, DWA and multi-part
+  files go through OpenEXR in imagecodecs, and the passes inside are grouped: see exr.py.
 * Radiance RGBE (.hdr), flat or run-length encoded, the usual HDRI format.
 
 Big files are read with a row/column stride when only a thumbnail is needed.
@@ -280,11 +279,20 @@ def read_hdr(data: bytes, target: int | None = None) -> tuple[np.ndarray, dict]:
 
 def load(data: bytes, path: str, target: int | None) -> Loaded:
     ext = os.path.splitext(path)[1].lower()
+    if ext == ".exr":                     # every compression, parts and passes: exr.py
+        from .. import exr
+        try:
+            rgb, img, facts = exr.thumbnail(data, target)
+        except exr.ExrError as e:
+            facts = {"format": "OpenEXR", "preview_note": str(e), "placeholder": True}
+            return Loaded(placeholder(ext, "OpenEXR"), facts, {}, None)
+        except (struct.error, zlib.error, IndexError, HDRError) as e:
+            raise HDRError(f"damaged OpenEXR file: {e}") from e
+        if img is not None:                   # no colour pass: the first pass as it makes sense
+            return Loaded(img, facts, {}, facts.pop("size", None))
+        return _finish(rgb, facts)
     try:
-        if ext == ".exr":
-            rgb, facts = exr_rgb(data, target)
-        else:
-            rgb, facts = read_hdr(data, target)
+        rgb, facts = read_hdr(data, target)
     except HDRError as e:
         facts = e.args[1] if len(e.args) > 1 else {"format": "OpenEXR" if ext == ".exr" else "Radiance HDR"}
         facts["preview_note"] = e.args[0]
@@ -292,11 +300,21 @@ def load(data: bytes, path: str, target: int | None) -> Loaded:
         return Loaded(placeholder(ext, facts["format"]), facts, {}, None)
     except (struct.error, zlib.error, IndexError, ValueError) as e:
         raise HDRError(f"damaged HDR picture: {e}") from e
+    return _finish(rgb, facts)
+
+
+def _finish(rgb: np.ndarray, facts: dict) -> Loaded:
+    """rgb: rows x cols x 3, or x 4 with alpha (kept: renders with transparency)."""
     size = facts.pop("size", None)
+    alpha = rgb[..., 3] if rgb.shape[2] > 3 else None
+    rgb = rgb[..., :3]
     lum = rgb.mean(axis=2)
     if lum.size:
-        facts["brightest"] = round(float(np.nanmax(lum)), 2)
-    return Loaded(tonemap(rgb), facts, {}, size)
+        facts["brightest"] = round(float(np.nanmax(np.nan_to_num(lum, posinf=0))), 2)
+    img = tonemap(rgb)
+    if alpha is not None and np.nanmin(alpha) < 0.999:
+        img.putalpha(Image.fromarray((np.clip(np.nan_to_num(alpha), 0, 1) * 255 + 0.5).astype(np.uint8)))
+    return Loaded(img, facts, {}, size)
 
 
 register(Handler("image", (".exr", ".hdr"), load, group="texture"))

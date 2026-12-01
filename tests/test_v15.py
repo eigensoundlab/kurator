@@ -265,16 +265,16 @@ def test_exr_scanline_half_and_float(compression):
 def test_exr_layers_depth_and_unsupported_compression():
     z = np.arange(30 * 20, dtype=np.float32).reshape(20, 30)
     loaded = handler_for(".exr").load(_exr({"Z": z}, 3), "depth.exr", None)
-    px = np.asarray(loaded.image)
-    assert loaded.meta["data"] and px[0, 0, 0] < 10 and px[-1, -1, 0] > 240
+    px = np.asarray(loaded.image.convert("L"))
+    assert "automatic contrast" in loaded.meta["shown"] and px[0, 0] < 10 and px[-1, -1] > 240
     lay = {"beauty.R": np.full((8, 8), 2, np.float16), "beauty.G": np.zeros((8, 8), np.float16),
            "beauty.B": np.zeros((8, 8), np.float16)}
     img = handler_for(".exr").load(_exr(lay), "l.exr", None).image
     assert img.getpixel((3, 3))[0] > 200 and img.getpixel((3, 3))[1] == 0
-    piz = bytearray(_exr(lay))
+    piz = bytearray(_exr(lay))                       # says PIZ but isn't: a card, whoever reads it (see test_exr.py)
     piz[piz.index(b"compression\0compression\0") + 28] = 4
     loaded = handler_for(".exr").load(bytes(piz), "p.exr", None)
-    assert loaded.meta["placeholder"] and "PIZ" in loaded.meta["preview_note"]
+    assert loaded.meta["placeholder"] and loaded.meta["preview_note"]
 
 
 @pytest.mark.parametrize("rle", [True, False])

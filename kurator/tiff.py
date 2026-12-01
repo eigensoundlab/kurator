@@ -40,6 +40,7 @@ class _UseTifffile(Exception):
 # ------------------------------------------------------------------ display
 def display(a: np.ndarray, kind: str = "auto") -> tuple[Image.Image, dict | None]:
     """An 8-bit picture of scientific data (2-D greys, or H x W x 3/4 colour), and how it was made.
+    kind "stretch": always from the lowest to the highest value (EXR depth and data passes).
 
     Integers that fill most of their range are scaled as they are (a 16-bit height map stays
     linear); narrower data is stretched between its 0.05th and 99.95th percentile. Floats in 0..1
@@ -59,7 +60,9 @@ def display(a: np.ndarray, kind: str = "auto") -> tuple[Image.Image, dict | None
     lo, hi = (float(x) for x in np.percentile(fin, [0.05, 99.95]))
     mn, mx = float(fin.min()), float(fin.max())
     note: dict | None = None
-    if a.dtype.kind in "ui" and a.dtype.itemsize >= 2:
+    if kind == "stretch":                                        # depth, masks, data passes: always lowest - highest
+        note = {"contrast": "auto", "range": [_r(lo), _r(hi)], "data": [_r(mn), _r(mx)]}
+    elif a.dtype.kind in "ui" and a.dtype.itemsize >= 2:
         full = float(np.iinfo(a.dtype).max) if a.dtype.kind == "u" else float(np.iinfo(a.dtype).max - np.iinfo(a.dtype).min)
         if a.dtype.kind == "u" and mx - mn >= 0.5 * full:
             lo, hi = 0.0, full                                   # uses its range: linear, as it is
@@ -86,7 +89,7 @@ def display(a: np.ndarray, kind: str = "auto") -> tuple[Image.Image, dict | None
 
 
 def _r(x: float):
-    return int(x) if float(x).is_integer() else float(f"{x:.4g}")
+    return int(x) if float(x).is_integer() and abs(x) < 1e9 else float(f"{x:.4g}")
 
 
 def _scale(a: np.ndarray, lo: float, hi: float) -> np.ndarray:

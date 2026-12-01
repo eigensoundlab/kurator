@@ -124,7 +124,7 @@ export class Viewer {
     this.showSound(AUDIO.has(ext) ? it.ids[i] : null);
     this.findMaps(!this.is3d && !isVideo && !AUDIO.has(ext) ? it.ids[i] : null);
     this.findPrint(!this.is3d && !isVideo && !AUDIO.has(ext) ? it.ids[i] : null);
-    this.findPages(['pdf', 'ai', 'tif', 'tiff', 'psd', 'psb'].includes(ext) && it.v[i] !== 'e' ? it.ids[i] : null);
+    this.findPages(['pdf', 'ai', 'tif', 'tiff', 'psd', 'psb', 'exr'].includes(ext) && it.v[i] !== 'e' ? it.ids[i] : null);
     if (this.w && this.h) this.fitView();
     this.title.textContent = it.n[i];
     this.info.textContent = `${fmtNum(i + 1)} / ${fmtNum(it.ids.length)} · ${this.w && this.h ? `${this.w}×${this.h} · ` : ''}${fmtDate(it.d[i])}`
@@ -189,8 +189,8 @@ export class Viewer {
     if (!this.isOpen || this.items.ids[this.i] !== id || !d?.count) return;
     this.pdf = { id, ...d };
     this.root.classList.toggle('has-pages', d.count > 1);
-    const word = d.what === 'layers' ? 'layers' : 'pages';      // Photoshop: the whole picture, then each layer
-    this.pageWord.textContent = d.what === 'layers' ? 'Layer' : 'Page';
+    const word = d.what === 'layers' ? 'layers' : d.what === 'passes' ? 'passes' : 'pages';   // Photoshop layers, EXR passes
+    this.pageWord.textContent = d.what === 'layers' ? 'Layer' : d.what === 'passes' ? 'Pass' : 'Page';
     if (d.count > 1 && !this.info.textContent.includes(`[ ]: ${word}`)) this.info.textContent += ` · [ ]: ${word}`;   // TIFF, PSD
     if (this.pendingPage != null) { const n = this.pendingPage; this.pendingPage = null; this.gotoPage(n); }
     if (d.count > 1 && this.fitted) this.fitView();

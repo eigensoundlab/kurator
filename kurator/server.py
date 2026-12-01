@@ -1004,7 +1004,7 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
 
     def _pdf_path(item_id: int) -> str:
         row = db.cat.execute("SELECT path FROM files WHERE id = ?", (item_id,)).fetchone()
-        if not row or os.path.splitext(row[0])[1].lower() not in (".pdf", ".ai", ".tif", ".tiff", ".psd", ".psb"):
+        if not row or os.path.splitext(row[0])[1].lower() not in (".pdf", ".ai", ".tif", ".tiff", ".psd", ".psb", ".exr"):
             raise HTTPException(404)
         if not os.path.isfile(row[0]):
             raise HTTPException(404, "file is missing on disk")
@@ -1016,27 +1016,32 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
     def _is_psd(path: str) -> bool:
         return path.lower().endswith((".psd", ".psb"))
 
+    def _is_exr(path: str) -> bool:
+        return path.lower().endswith(".exr")
+
     @app.get("/api/items/{item_id}/pages")
     def pdf_pages(item_id: int):
         """Pages of a PDF (or PDF-based .ai) or a multi-page TIFF; for Photoshop files the whole
         picture, then each layer - for paging in the viewer."""
-        from . import pdfpages, tiff
+        from . import exr, pdfpages, tiff
         path = _pdf_path(item_id)
         try:
             if _is_psd(path):
                 return _json(psdfile.pages(path))
+            if _is_exr(path):
+                return _json(exr.pages(path))
             return _json(tiff.pages(path) if _is_tiff(path) else pdfpages.pages(path))
-        except (pdfpages.PageError, tiff.TiffError, psdfile.PsdError) as e:
+        except (pdfpages.PageError, tiff.TiffError, psdfile.PsdError, exr.ExrError) as e:
             raise HTTPException(415, str(e)) from None
 
     @app.get("/api/items/{item_id}/page/{n}")
     def pdf_page(item_id: int, n: int, s: int = Query(1600, ge=16, le=8000)):
-        from . import pdfpages, tiff
+        from . import exr, pdfpages, tiff
         path = _pdf_path(item_id)
         try:
             body = (psdfile.render(path, n, s) if _is_psd(path) else tiff.render(path, n, s) if _is_tiff(path)
-                    else pdfpages.render(path, n, s))
-        except (pdfpages.PageError, tiff.TiffError, psdfile.PsdError) as e:
+                    else exr.render(path, n, s) if _is_exr(path) else pdfpages.render(path, n, s))
+        except (pdfpages.PageError, tiff.TiffError, psdfile.PsdError, exr.ExrError) as e:
             raise HTTPException(404 if "no such" in str(e) else 415, str(e)) from None
         st = os.stat(path)
         return Response(body, media_type="image/webp",
@@ -1044,12 +1049,12 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
 
     @app.get("/api/items/{item_id}/page/{n}/info")
     def pdf_page_info(item_id: int, n: int):
-        from . import pdfpages, tiff
+        from . import exr, pdfpages, tiff
         path = _pdf_path(item_id)
-        if _is_tiff(path) or _is_psd(path):
+        if _is_tiff(path) or _is_psd(path) or _is_exr(path):
             try:
-                p = psdfile.pages(path) if _is_psd(path) else tiff.pages(path)
-            except (tiff.TiffError, psdfile.PsdError) as e:
+                p = psdfile.pages(path) if _is_psd(path) else exr.pages(path) if _is_exr(path) else tiff.pages(path)
+            except (tiff.TiffError, psdfile.PsdError, exr.ExrError) as e:
                 raise HTTPException(415, str(e)) from None
             if not 0 <= n < p["count"]:
                 raise HTTPException(404, "no such page")

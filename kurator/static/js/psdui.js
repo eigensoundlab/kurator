@@ -11,8 +11,8 @@ const KIND = { group: 'group', type: 'text', shape: 'shape', smartobject: 'smart
 const isPsd = (name) => /\.(psd|psb)$/i.test(name || '');
 export { isPsd };
 
-/** Open the viewer on one layer (its page: 0 is the whole picture, then the layers with pixels). */
-function showLayer(app, id, page) {
+/** Open the viewer on one page of a file: a Photoshop layer (0 is the whole picture), an EXR pass. */
+export function showPage(app, id, page) {
   const v = app.viewer;
   if (v?.isOpen && v.items?.ids[v.i] === id && v.pdf) { v.gotoPage(page); return; }
   const i = app.indexOf(id);
@@ -41,7 +41,7 @@ export function layersSection(app, d) {
         x.blend && !['normal', 'pass through'].includes(x.blend) ? x.blend : '', x.mask ? 'mask' : '', x.clipping ? 'clipped' : ''].filter(Boolean);
       return el('div', { class: 'layer' + (x.visible ? '' : ' hidden') + (page ? ' has-px' : ''), style: { paddingLeft: `${4 + x.depth * 14}px` },
         title: page ? `${x.name} - click: see it alone in the viewer${x.text ? `\n“${x.text}”` : ''}` : x.name,
-        onclick: page ? () => showLayer(app, d.id, page) : null },
+        onclick: page ? () => showPage(app, d.id, page) : null },
       el('span', { class: 'eye', text: x.visible ? '●' : '○', title: x.visible ? 'visible' : 'hidden' }),
       el('span', { class: 'nm', text: x.name }),
       bits.length ? el('span', { class: 'muted small', text: bits.join(' · ') }) : null);

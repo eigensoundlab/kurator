@@ -1,5 +1,6 @@
 // Right-hand panel: preview + metadata of the focused item, and a summary of the selection.
 
+import { passesSection } from './exrui.js';
 import { isPsd, layersSection } from './psdui.js';
 import { api, originalUrl, thumbUrl } from './api.js';
 import { AUDIO, el, extOf, setKids, fmtBytes, fmtDate, fmtDuration, fmtNum, prefs, SOURCE_LABEL, VIEWABLE } from './util.js';
@@ -198,7 +199,7 @@ export class Panel {
           m.channels && typeof m.channels === 'string' && m.format === 'KTX2' ? `${m.channels} channels` : null, m.cubemap ? 'cubemap' : null,
           m.layers ? `${m.layers} layers` : null, m.srgb ? 'sRGB' : null, m.alpha ? 'alpha' : null, m.hdr ? 'HDR' : null].filter(Boolean).join(' · ') })) : null,
         m.hdr && !m.texture ? el('tr', {}, el('th', { text: 'HDR', title: 'High dynamic range: shown tone-mapped' }), el('td', { text: [m.channels, m.compression ? `${m.compression} compression` : null,
-          m.pixels ? `${m.pixels} float` : null, m.brightest != null ? `brightest ${m.brightest}` : null, m.data].filter(Boolean).join(' · ') })) : null,
+          m.pixels ? `${m.pixels} float` : null, m.parts ? `${m.parts} parts` : null, m.brightest != null ? `brightest ${m.brightest}` : null, m.data, m.shown].filter(Boolean).join(' · ') })) : null,
         m.peak_dbfs != null ? el('tr', {}, el('th', { text: 'Level' }), el('td', { text: `peak ${m.peak_dbfs} dBFS · RMS ${m.rms_dbfs ?? '—'} dBFS` })) : null,
         m.lufs != null ? el('tr', {}, el('th', { text: 'Loudness', title: 'Integrated loudness, ITU-R BS.1770 / EBU R128' }),
           el('td', { text: `${m.lufs} LUFS${m.max_momentary_lufs != null ? ` · loudest moment ${m.max_momentary_lufs} LUFS` : ''}` })) : null,
@@ -229,6 +230,7 @@ export class Panel {
     if (d.kind === 'audio' && phEnabled()) parts.push(this.phSection(d));
     parts.push(this.infoBox(d));
     if (isPsd(d.name) && d.status !== 0) parts.push(layersSection(this.app, d));
+    if (/\.exr$/i.test(d.name) && m.passes > 1) parts.push(passesSection(this.app, d));
     if (m.generation) {
       const g = m.generation;
       const body = el('div', {}, el('div', { class: 'p-tool', text: g.tool }));
