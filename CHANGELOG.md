@@ -2,6 +2,22 @@
 
 Full release notes for each version are in [`docs/releases`](docs/releases).
 
+## Unreleased
+- **OpenEXR: every compression, multi-part files and passes.** PIZ, PXR24, B44, B44A, DWAA, DWAB and
+  multi-part files through the OpenEXR library in imagecodecs (Python 3.12+). Render passes, AOVs,
+  layers and views are grouped and paged in the viewer (`[` `]`) and listed in the side panel: colour
+  tone-mapped, depth and data with automatic contrast, vectors around grey, Cryptomatte IDs as flat
+  colours. Scanline EXRs read about twice as fast; passes are decoded once while you page.
+- **HDR view** (E in the viewer, for EXR and Radiance HDR): exposure in stops (Auto), ACES / Reinhard
+  / clipped, false colour by stops, values under the mouse, dynamic range; 2:1 panoramas to look
+  around in.
+- **HDRIs:** dynamic range and the brightest light (direction, share of the light) in the catalog; a
+  chrome and a grey ball in the side panel; *Look around*.
+- **HDRI light in 3D:** the 3D viewer's Lights menu lists the library's HDRIs - diffuse light,
+  reflections by roughness, the HDRI behind - and *Render in Blender* uses the same HDRI as world.
+  glTF metallic / roughness factors now count.
+- **Cite Kurator:** the DOI badge and doi:10.5281/zenodo.24717200 in the README and CITATION.cff.
+
 ## 0.20.0 – Research and archives, TIFF and Photoshop layers, recording sessions from a phone
 - **Lists of files (CSV / JSON).** The selection or the whole view as a table for a spreadsheet, R or
   pandas: path, size, dates and where each date came from, picture and sound facts, pixel size,

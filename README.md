@@ -14,7 +14,8 @@ sort and move them comfortably. Every file keeps its **original date and metadat
 > projects you work inside, similar images, version stacks, colour and shape filters, a timeline,
 > sprite sheets and texture atlases, a **lit preview for 2D art with normal/glow/depth maps**, **print
 > previews (CMYK inks, ink limit, proofing, PDF boxes and spot colours)**, **Unity sprite import
-> settings**, **Basis Universal KTX2 and HDR (EXR) textures**, **PDF page browsing**, **TIFF pages,
+> settings**, **Basis Universal KTX2 textures**, **OpenEXR with render passes, an HDR view and HDRIs
+> (also as light in the 3D viewer)**, **PDF page browsing**, **TIFF pages,
 > pyramids and scientific data**, **Photoshop layers (PSD / PSB)**, **source / author / licence** per
 > file, **lists of files (CSV / JSON) with SHA-256 checksums and verification**, **read-only folders**
 > for archives, **training-dataset export**, recording plans and sessions from a phone, a **right-click menu with Open with**
@@ -164,7 +165,7 @@ Nothing ticked means all types. The choice is remembered.
 | Work files | **psd psb** (merged picture and layers), kra, ora, **procreate**, **clip** (Clip Studio), afphoto, xcf, sai, sai2, mdp, pdn | the embedded preview the app saved; Affinity/SAI/… show a card unless Windows has a thumbnail for them |
 | Vector | **svg svgz** (resvg), **ai** (PDF-based Illustrator files), **eps** (embedded preview; Ghostscript if installed), **cdr** (embedded thumbnail), afdesign, fig, sketch, xd | rendered or embedded |
 | Documents | **pdf** (first page; the viewer pages through all of them, pdfium), **indd** (XMP thumbnail), afpub, sla | first page / embedded |
-| Game textures | tga, dds, blp, **ktx2**, **exr**, **hdr** | full; KTX2: uncompressed, BC1–7, **Basis Universal ETC1S and UASTC** (Kurator's own decoder), ETC2/EAC and ASTC (3D add-on), Zstd/zlib supercompression, newer Basis formats through the `basisu` tool if installed; OpenEXR (none/RLE/ZIP, scanline or tiled) and Radiance HDR tone-mapped |
+| Game textures | tga, dds, blp, **ktx2**, **exr**, **hdr** | full; KTX2: uncompressed, BC1–7, **Basis Universal ETC1S and UASTC** (Kurator's own decoder), ETC2/EAC and ASTC (3D add-on), Zstd/zlib supercompression, newer Basis formats through the `basisu` tool if installed; OpenEXR (every compression, multi-part, passes; [below](#hdr-pictures-openexr-passes-and-hdris)) and Radiance HDR tone-mapped |
 | Video | **mp4 m4v mov webm ogv** (play in Kurator), mkv avi wmv flv mpg mpeg m2ts mts ts 3gp mxf vob | a frame + hover scrubbing (needs ffmpeg) |
 | 3D models | **glb gltf obj fbx stl ply dae 3mf 3ds off usda usdz vox**, **usd usdc** (3D add-on), **blend** (also .blend1), ma mb max c4d ztl zpr abc 3dm skp lwo hip spp sbs sbsar | rendered by Kurator / Blender's saved thumbnail / embedded (3MF, SketchUp) / Windows |
 | Audio | wav, mp3, ogg, oga, opus, flac, m4a, aac, aif/aiff/aifc, caf, w64, rf64, wma | waveform |
@@ -415,9 +416,12 @@ group of the type filter.
   - **Matcaps** (Clay, Studio grey, Red wax, Jade, Skin, Chrome, Toon; **M** goes through them) and
     **Cavity** (**C**: ridges lighter, hollows darker, from the surface's curvature) - as in
     Blender's solid view. A right-click that doesn't move the model opens the menu with all of these.
-  - **Lights:** Studio, Sun and sky, Rim light, Headlight, Soft. **Alt+drag** turns the lights,
-    **L** switches to the next preset. *Smooth* uses the file's normals; *DirectX normals* flips
-    the green channel of normal maps made for DirectX/Unreal.
+  - **Lights:** Studio, Sun and sky, Rim light, Headlight, Soft - and **the HDRIs in your library**
+    (2:1 EXR / HDR panoramas): the model is lit from every direction, reflections follow each
+    material's roughness, and *Show it behind* puts the HDRI in the background. **Alt+drag** turns
+    the lights or the HDRI, **L** switches to the next. *Smooth* uses the file's normals; *DirectX
+    normals* flips the green channel of normal maps made for DirectX/Unreal. glTF metallic and
+    roughness factors count, so a chrome ball looks like chrome.
 - **Textures assigned or not:** the side panel lists the maps a model uses, in red the ones that
   aren't found. Textures referenced with a path from another computer (`C:\Users\artist\...`) or
   another extension are looked up by name next to the model and in `textures/`, `Textures/`,
@@ -717,6 +721,27 @@ chip per filter (× removes it, *Clear filters* removes all but the project).
 - **▭ Boxes** draws the trim (green) and bleed (red) boxes over a PDF page in the viewer.
 - **PDF pages:** the viewer pages through multi-page PDFs and Illustrator files (`[` `]` or Page
   Up/Down, or type a page number). Zooming in renders the page again, so it stays sharp.
+
+### HDR pictures: OpenEXR passes and HDRIs
+
+- **Every OpenEXR:** uncompressed, RLE, ZIP and ZIPS are read by Kurator itself, a stride at a
+  time for thumbnails of big files; **PIZ, PXR24, B44, B44A, DWAA, DWAB and multi-part files** go
+  through the OpenEXR library in imagecodecs (Python 3.12 or newer - the installers and the desktop
+  app use 3.14). Deep EXRs show a card that says so.
+- **Passes** (render passes, AOVs, layers, views): channels are grouped by part and by name -
+  *diffuse.R/G/B* is one colour pass, *Z* is depth, *N.X/Y/Z* a vector, *CryptoObject00* an ID
+  matte. The side panel lists them; the viewer pages through them (`[` `]`, *Pass*). Colour is
+  tone-mapped, depth and data are shown from lowest to highest (an empty background left out),
+  vectors around grey, Cryptomatte IDs as flat colours. Renders keep their transparency.
+- **The HDR view** (**E** or *☼ HDR* in the viewer): the float data itself, tone-mapped in the
+  browser - **exposure** in stops (*Auto*: middle grey at the scene's average), ACES, Reinhard or
+  clipped, **false colour** by stops around middle grey, the **values under the mouse** (R, G, B,
+  luminance, stops), the dynamic range and the brightest value. It follows the pass shown.
+- **HDRIs** (2:1 panoramas): *Look around* turns the panorama around you (drag; wheel to zoom).
+  The side panel shows a **chrome and a grey ball** lit by it, the dynamic range in stops, and
+  where the brightest light (the sun) is and how much of all the light it gives.
+- **In 3D:** any HDRI of the library lights the 3D viewer (see *Lights* under 3D models), and
+  *Render in Blender* then uses the same HDRI as the world, turned the same way.
 
 ### TIFF and Photoshop files
 
@@ -1232,6 +1257,8 @@ kurator/
   inventory.py     lists of files (CSV / JSON), SHA-256 checksums: record, verify, .sha256 files
   readonly.py      read-only library folders: Kurator changes nothing in them
   tiff.py          TIFF: pages, pyramids, scientific data shown with contrast, ImageJ / OME / GeoTIFF facts
+  exr.py           OpenEXR: every compression (OpenEXR in imagecodecs), multi-part files, passes and how each is shown
+  hdrdata.py       float data for the HDR view, HDRI facts, spherical harmonics, chrome / grey balls, 3D environments
   psdfile.py       Photoshop PSD / PSB: merged picture row by row, thumbnail, layers (psd-tools), OpenRaster
   dataset.py       training datasets: captions, dedupe, resize, train/val split
   atlas.py         sprite sheets and packed texture atlases (+ TexturePacker JSON)
@@ -1272,6 +1299,8 @@ kurator/
     js/blenddlg.js         a .blend file's materials, meshes and scene (read by Blender)
     js/inventorydlg.js     lists of files, recording and verifying checksums
     js/psdui.js            Photoshop layers in the side panel, Export layers, Build the full picture
+    js/exrui.js            EXR passes and the HDRI section of the side panel
+    js/hdrview.js          the HDR view (WebGL 2): exposure, tone mapping, false colour, values, panoramas
     js/updatedlg.js        "a newer Kurator": what is new, Update now in the desktop app
     js/shell.js            what the desktop app adds: drops with paths, dragging out, native menus
     js/playhead.js         optional Playhead analysis: documents, worker queue, batches, grid strips
@@ -1332,6 +1361,11 @@ Blender-rendered previews for `.glb/.fbx/.obj`) will plug in the same way.
   (a fuzz test feeds it damaged files). The optional `basisu` tool runs as a separate process
   with a time limit, on a temporary copy. The frontend has
   **zero** third-party dependencies.
+- **OpenEXR and HDR files** are only read. Kurator's own code reads Radiance HDR and the common EXR
+  compressions with size limits; PIZ, DWA, B44, PXR24 and multi-part EXRs are decoded by the
+  OpenEXR library (C++, inside imagecodecs) in Kurator's process - a part only up to 1.5 GB of
+  pixels, and deep files not at all. HDRIs reach Blender only by their catalog id, never as a path
+  from the page.
 - **TIFF and Photoshop files** are only read, never written: by Pillow, Kurator's own reader for
   Photoshop's merged picture (row by row, with the sizes the header gives), and the optional
   tifffile / imagecodecs / psd-tools. OME-XML with a DTD or entities is refused; a big TIFF without a
@@ -1413,7 +1447,7 @@ cd desktop && npm ci && npm run tauri dev                            # the deskt
 18. ~~Basis Universal (ETC1S/UASTC) KTX2 textures, OpenEXR and Radiance HDR, multi-page PDF
     browsing, source/author/licence, training datasets, OpenAI-compatible vision servers, merging
     into other programs' sidecars, backup schedule~~ ✅
-    Next: PIZ-compressed EXR.
+    ~~PIZ, DWA and B44 EXR, multi-part files and passes~~ ✅ 0.21
 19. ~~Playhead analysis of sounds (optional): a Playhead view with looks, a Playhead section in the
     side panel, analyses kept per file and Playhead version~~ ✅
     ~~Library-wide analysis (command line or browser), filtering and sorting by sound character,
@@ -1431,9 +1465,13 @@ cd desktop && npm ci && npm run tauri dev                            # the deskt
 22. ~~Recording plans and sessions from a phone (Ballistic Foley Lab, Kurator Capture); research and
     archives: lists of files (CSV / JSON), SHA-256 checksums and verification, read-only folders,
     citation metadata; TIFF pages, pyramids and scientific data; Photoshop layers and PSB~~ ✅ 0.20
-23. **Next:** an *Inspect* panel for 3D (UV layout over the texture with overlaps and flipped islands,
-    texel density, scale and mesh checks), HDRI environments in the 3D viewer, SFX Workbench in a
-    window of the desktop app; FITS (astronomy) if asked for.
+23. ~~OpenEXR: every compression, multi-part files, render passes; an HDR view (exposure, false colour,
+    values); HDRIs: facts, chrome and grey balls, look around, light in the 3D viewer and in
+    Blender renders~~ ✅ 0.21
+24. **Next:** an *Inspect* panel for 3D (UV layout over the texture with overlaps and flipped islands,
+    texel density, scale and mesh checks); an output preview for print (overprint, separations,
+    spot colours, screen printing; PostScript through Ghostscript); SFX Workbench in a window of the
+    desktop app; LogLuv TIFF and FITS (astronomy) if asked for.
 
 ## Cite Kurator
 
