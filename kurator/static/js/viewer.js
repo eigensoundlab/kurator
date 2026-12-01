@@ -740,6 +740,12 @@ export class Viewer {
     if ((k === 'l' || k === 'L') && this.is3d && this.mv?.n) { this.app.toast(`Light: ${this.mv.cycleLights()}`); return true; }
     if ((k === 'c' || k === 'C') && this.is3d && this.mv?.n) { this.mv.set({ cavity: !this.mv.cavity }); this.app.toast(`Cavity ${this.mv.cavity ? 'on' : 'off'}`); return true; }
     if ((k === 'm' || k === 'M') && this.is3d && this.mv?.n) { this.app.toast(`Matcap: ${this.mv.nextMatcap()}`); return true; }
+    if ((k === 'i' || k === 'I') && this.is3d && this.mv?.n) {        // Inspect: problems, texel density, back to lit
+      const mv = this.mv, next = mv.mode === 'problems' && mv.head?.uv ? 'density' : mv.mode === 'problems' || mv.mode === 'density' ? 'lit' : 'problems';
+      mv.set({ mode: next });
+      this.app.toast(next === 'lit' ? 'Lit' : next === 'problems' ? 'Problems (Inspect)' : 'Texel density (Inspect)');
+      return true;
+    }
     if ((k === 'l' || k === 'L') && !this.is3d && !this.isVideo && !this.isSound) { this.toggleLit(); return true; }
     if ((k === 'i' || k === 'I') && !this.is3d && !this.isVideo && !this.isSound) { this.toggleInks(); return true; }
     if ((k === 'e' || k === 'E') && !this.is3d && !this.isVideo && !this.isSound) { this.toggleHdr(); return true; }

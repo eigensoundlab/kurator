@@ -16,6 +16,11 @@ Full release notes for each version are in [`docs/releases`](docs/releases).
 - **HDRI light in 3D:** the 3D viewer's Lights menu lists the library's HDRIs - diffuse light,
   reflections by roughness, the HDRI behind - and *Render in Blender* uses the same HDRI as world.
   glTF metallic / roughness factors now count.
+- **Inspect for 3D models** (side panel): mesh checks (holes, non-manifold edges, flipped
+  triangles, normals against the winding, degenerate triangles, loose parts), scale in the file's
+  units, UV islands, mirrored and overlapping UVs, UDIM tiles, texel density in px/m with each
+  material's texture, and the UV layout over the texture. In the 3D viewer **I** colours the problem
+  triangles, then the texel density as a heat map.
 - **Cite Kurator:** the DOI badge and doi:10.5281/zenodo.24717200 in the README and CITATION.cff.
 
 ## 0.20.0 – Research and archives, TIFF and Photoshop layers, recording sessions from a phone

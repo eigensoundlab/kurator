@@ -1600,6 +1600,7 @@ class App {
       ['Wheel, drag, double-click', 'Zoom at cursor, pan, toggle fit/100%'],
       ['3D models', 'Drag: turn · right-drag or Shift+drag: move · wheel: zoom · 0 or double-click: reset · in the grid: hover to turn'],
       ['3D: L · Alt+drag', 'Next light preset · turn the lights (view modes and maps: panel top right)'],
+      ['3D: I · C · M', 'Inspect: problems, then texel density · cavity · next matcap (UV layout and checks: Inspect in the side panel)'],
       ['L on 2D art', 'Lit preview with its _normal / _glow / _depth maps: the light follows the mouse'],
       ['I', 'Inks: C, M, Y, K plates, total ink and ink limit (CMYK pictures, or RGB with a proofing profile)'],
       ['[ ]  PgUp PgDn', 'Pages of a PDF (in the viewer); zooming in renders the page sharper'],

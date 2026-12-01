@@ -247,6 +247,7 @@ def thin(mesh: Mesh, limit: int) -> Mesh:
                corner_n[keep] if corner_n is not None else None)
     if hasattr(mesh, "_tex_cache"):
         out._tex_cache = mesh._tex_cache
+    out._kept = np.nonzero(keep)[0]          # which of the original triangles these are (for the Inspect colours)
     return out
 
 

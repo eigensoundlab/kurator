@@ -2501,9 +2501,8 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
         _, png, used = _render(item_id, engine, camera, hdri, yaw, bool(behind))
         return FileResponse(png, media_type="image/png", headers={"X-Kurator-Engine": used, "Cache-Control": "no-cache"})
 
-    def _mesh_entry(item_id: int):
-        from .mesh3d import MeshError, read_mesh
-        from .mesh3d.pack import pack
+    def _mesh_file(item_id: int):
+        """(catalog row: path, ext, size, mtime_ns, hash; cache key) of a model the 3D viewer can show."""
         row = db.cat.execute("SELECT path, ext, size, mtime_ns, hash FROM files WHERE id = ?", (item_id,)).fetchone()
         if not row:
             raise HTTPException(404)
@@ -2517,29 +2516,109 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
                 raise HTTPException(415, "Install Blender to view .blend files in 3D (or set KURATOR_BLENDER to blender.exe)")
         if not os.path.isfile(row[0]):
             raise HTTPException(404, "file is missing on disk")
-        key = (row[0], row[2], row[3])
+        return row, (row[0], row[2], row[3])
+
+    def _read_model(item_id: int, row):
+        from .mesh3d import MeshError, read_mesh
+        src = row[0]
+        if row[1] in (".blend", ".blend1", ".blend2"):   # Blender converts it once; the glTF is cached by content hash
+            from . import blender
+            try:
+                src = blender.to_glb(row[0], row[4] or f"id{item_id}", os.path.join(db.data_dir, "cache", "blend"))
+            except blender.BlenderError as e:
+                raise HTTPException(422, str(e)) from None
+        with open(src, "rb") as f:
+            data = f.read()
+        try:
+            return read_mesh(data, src, full=True)
+        except MeshError as e:
+            raise HTTPException(422, str(e)) from None
+        except MemoryError:
+            raise HTTPException(507, "not enough free memory to open this model") from None
+
+    def _mesh_entry(item_id: int):
+        from .mesh3d.pack import pack
+        row, key = _mesh_file(item_id)
         entry = mesh_cache.get(key)
         if entry is None:
-            src = row[0]
-            if is_blend:   # Blender (if installed) converts it once; the glTF is cached by content hash
-                from . import blender
-                try:
-                    src = blender.to_glb(row[0], row[4] or f"id{item_id}", os.path.join(db.data_dir, "cache", "blend"))
-                except blender.BlenderError as e:
-                    raise HTTPException(422, str(e)) from None
-            with open(src, "rb") as f:
-                data = f.read()
-            try:
-                entry = pack(read_mesh(data, src, full=True))
-            except MeshError as e:
-                raise HTTPException(422, str(e)) from None
-            except MemoryError:
-                raise HTTPException(507, "not enough free memory to open this model") from None
-            del data
+            entry = pack(_read_model(item_id, row))
             if len(mesh_cache) >= 2:
                 mesh_cache.pop(next(iter(mesh_cache)))
             mesh_cache[key] = entry
         return entry
+
+    # -- Inspect: UV layout, texel density, scale and mesh checks of a 3D model -----------------
+    inspect_cache: dict = {}
+    inspect_lock = threading.Lock()
+
+    def _inspect_entry(item_id: int) -> dict:
+        import numpy as np
+        from .mesh3d import checks
+        from .mesh3d.pack import layout
+        row, key = _mesh_file(item_id)
+        with inspect_lock:                        # one model at a time: the checks use all the triangles
+            e = inspect_cache.get(key)
+            if e is None:
+                mesh = _read_model(item_id, row)
+                try:
+                    rep, flags, dens = checks.analyse(mesh, row[1])
+                    src, tris, n = layout(mesh)
+                    tf, vd = checks.for_viewer(flags, dens, src, tris, n)
+                except MemoryError:
+                    raise HTTPException(507, "not enough free memory to inspect this model") from None
+                fm = mesh.face_mat if mesh.face_mat is not None else np.full(len(mesh.faces), -1)
+                counts = np.bincount(np.where((fm >= 0) & (fm < len(mesh.materials)), fm, len(mesh.materials)),
+                                     minlength=len(mesh.materials) + 1)
+                mats = [{"index": k, "name": mt.name or f"Material {k + 1}", "triangles": int(counts[k]),
+                         "texture": bool(mt.maps.get("base") is not None and mt.maps["base"].found)}
+                        for k, mt in enumerate(mesh.materials) if counts[k]]
+                if counts[-1]:
+                    mats.append({"index": -1, "name": "No material", "triangles": int(counts[-1]), "texture": False})
+                rep["materials"] = mats
+                rep["thinned"] = len(src) < len(mesh.faces)
+                rep["version"] = f"{row[2]}-{row[3]}"
+                e = {"rep": rep, "mesh": mesh, "flags": flags, "tflags": tf, "vdens": vd, "nverts": n}
+                inspect_cache.clear()
+                inspect_cache[key] = e
+        return e
+
+    @app.get("/api/items/{item_id}/inspect")
+    def inspect(item_id: int):
+        """What the Inspect section shows: scale, mesh checks, UV islands and overlaps, texel density."""
+        return _json(_inspect_entry(item_id)["rep"])
+
+    @app.get("/api/items/{item_id}/inspect/vertices")
+    def inspect_vertices(item_id: int):
+        """For the 3D viewer's Inspect modes, in the order of /api/mesh: 'KINS', u32 JSON length, JSON
+        (padded to 4), problem flags uint8 per triangle (padded to 4), texel density float32 per vertex."""
+        e = _inspect_entry(item_id)
+        tf, vd, rep = e["tflags"], e["vdens"], e["rep"]
+        dn = rep.get("density") or {}
+        head = json.dumps({"vertices": int(e["nverts"]), "triangles": int(len(tf)), "density": vd is not None, "median": dn.get("median"),
+                           "per": dn.get("per"), "per_m": dn.get("per_m"), "flag_counts": rep.get("flag_counts", {}),
+                           "thinned": rep.get("thinned", False)}).encode()
+        head += b" " * (-len(head) % 4)
+        flags = tf.tobytes() + b"\0" * (-len(tf) % 4)
+        body = b"KINS" + len(head).to_bytes(4, "little") + head + flags + (vd.tobytes() if vd is not None else b"")
+        return Response(body, media_type="application/octet-stream", headers={"Cache-Control": "private, no-cache"})
+
+    @app.get("/api/items/{item_id}/inspect/uv")
+    def inspect_uv(item_id: int, material: int | None = None, s: int = 1024, texture: int = 1):
+        """The UV layout of one material (all when not given; -1: triangles without one) over its base
+        colour texture, with overlapping, mirrored and zero-area faces coloured."""
+        from .mesh3d import checks
+        e = _inspect_entry(item_id)
+        mesh = e["mesh"]
+        size = max(128, min(int(s), 4096))
+        tex = None
+        if texture and material is not None and 0 <= material < len(mesh.materials):
+            ref = mesh.materials[material].maps.get("base")
+            if ref is not None and ref.found:
+                tex = ref.open(size)
+        img = checks.uv_picture(mesh, e["flags"], material, size, tex)
+        buf = io.BytesIO()
+        img.save(buf, "PNG", compress_level=3)
+        return Response(buf.getvalue(), media_type="image/png", headers={"Cache-Control": "private, max-age=300"})
 
     @app.get("/f/{item_id}")
     def original(item_id: int, all: int | None = None):   # noqa: A002 - ?all=1|0: an SVG's content beyond its page

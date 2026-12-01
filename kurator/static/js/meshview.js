@@ -5,31 +5,36 @@
 // View modes show single maps, normals or a UV checker; light presets and smooth/flat shading.
 // Like Blender's solid view: matcaps, random colours per part, and cavity (ridges lighter, hollows
 // darker - from the curvature at each vertex, worked out once when cavity is first switched on).
+// Inspect modes colour the problems the server found (kurator/mesh3d/checks.py) or the texel density.
 
-import { el, prefs, setKids } from './util.js';
+import { el, fmtNum, prefs, setKids } from './util.js';
 
 const VS = `#version 300 es
-in vec3 aPos; in vec4 aNrm; in vec2 aUV; in vec4 aCol; in float aCurv;
+in vec3 aPos; in vec4 aNrm; in vec2 aUV; in vec4 aCol; in float aCurv; in float aDens;
 uniform mat4 uView; uniform mat4 uProj;
-out vec3 vPos; out vec3 vNrm; out vec2 vUV; out vec3 vCol; out float vCurv;
+uniform float uRef;         // Inspect: the texel density to compare with
+out vec3 vPos; out vec3 vNrm; out vec2 vUV; out vec3 vCol; out float vCurv; out float vDens;
 void main() {
   vec4 p = uView * vec4(aPos, 1.0);
   vPos = p.xyz;
   vNrm = mat3(uView) * aNrm.xyz;
   vUV = aUV; vCol = aCol.rgb; vCurv = aCurv;
+  vDens = aDens > 0.0 ? log2(aDens / uRef) : -99.0;
   gl_Position = uProj * p;
 }`;
 
 const FS = `#version 300 es
 precision highp float;
-in vec3 vPos; in vec3 vNrm; in vec2 vUV; in vec3 vCol; in float vCurv;
-uniform int uMode;          // 0 lit, 1 base colour, 2 normals, 3 UV checker, 4 clay, 5 single map, 6 matcap, 7 random colours
+in vec3 vPos; in vec3 vNrm; in vec2 vUV; in vec3 vCol; in float vCurv; in float vDens;
+uniform int uMode;          // 0 lit, 1 base colour, 2 normals, 3 UV checker, 4 clay, 5 single map, 6 matcap, 7 random colours,
+                            // 8 Inspect: problems, 9 Inspect: texel density
 uniform int uSmooth;
 uniform vec4 uColor; uniform vec3 uEmissive; uniform int uVCol;
 uniform float uMetalF, uRoughF;   // the material's factors (-1: not given)
 uniform int uHas[5];        // base, normal, emissive, occlusion, metal_rough
 uniform sampler2D uBase, uNormal, uEmis, uOcc, uMR, uMatcap;
 uniform vec3 uPartCol;      // mode 7: this part's colour
+uniform vec4 uInspCol;      // mode 8: the colour of the problem drawn (a = 0: the model under them)
 uniform int uCavity; uniform float uRadius;
 uniform int uShowMap;       // for mode 5: which sampler
 uniform float uNormalY;     // -1: OpenGL-style maps with glTF UVs (default), 1: DirectX-style
@@ -48,6 +53,11 @@ vec3 irradiance(vec3 n) {      // nine spherical harmonics of the HDRI (hdrdata.
 }
 
 vec3 toLin(vec3 c) { return pow(c, vec3(2.2)); }
+vec3 densCol(float s) {     // stops from the reference: blue below, green at it, red above; dark grey: no UVs
+  if (s < -50.0) return vec3(0.22);
+  float t = clamp(s, -2.0, 2.0) * 0.5;
+  return t < 0.0 ? mix(vec3(0.3, 0.8, 0.45), vec3(0.12, 0.3, 1.0), -t) : mix(vec3(0.3, 0.8, 0.45), vec3(1.0, 0.2, 0.12), t);
+}
 mat3 cotangentFrame(vec3 N, vec3 p, vec2 uv) {
   vec3 dp1 = dFdx(p), dp2 = dFdy(p);
   vec2 duv1 = dFdx(uv), duv2 = dFdy(uv);
@@ -69,7 +79,7 @@ void main() {
     float c = clamp(vCurv * uRadius * 0.04, -1.0, 1.0);
     cav = 1.0 + (c > 0.0 ? 0.5 * c : 0.7 * c);
   }
-  bool plain = uMode == 4 || uMode == 6 || uMode == 7;  // no textures
+  bool plain = uMode == 4 || uMode >= 6;                // no textures
   if (uMode == 3) {
     vec2 c = floor(vUV * 8.0);
     float k = mod(c.x + c.y, 2.0);
@@ -92,6 +102,11 @@ void main() {
     o = vec4(texture(uMatcap, N.xy * 0.49 + 0.5).rgb * cav, 1.0); return;
   }
   vec3 base = uMode == 4 ? vec3(0.62) : uMode == 7 ? toLin(uPartCol) : toLin(uColor.rgb) * (uVCol == 1 ? toLin(vCol) : vec3(1.0));
+  if (uMode == 8) base = mix(vec3(0.5), toLin(uInspCol.rgb), uInspCol.a);
+  if (uMode == 9) {           // a fine checker shows stretching too
+    float k = mod(floor(vUV.x * 32.0) + floor(vUV.y * 32.0), 2.0);
+    base = toLin(densCol(vDens)) * (vDens < -50.0 ? 1.0 : 0.82 + 0.18 * k);
+  }
   if (uHas[0] == 1 && !plain) base *= texture(uBase, vUV).rgb;   // sRGB texture: already linear
   if (uMode == 1) { o = vec4(pow(base * cav, vec3(1.0 / 2.2)), 1.0); return; }
   float rough = 0.6, metal = 0.0, occ = 1.0;
@@ -126,8 +141,25 @@ void main() {
 }`;
 
 export const VIEW_MODES = [['lit', 'Lit'], ['base', 'Base colour (flat)'], ['clay', 'Clay (no textures)'], ['matcap', 'Matcap'],
-  ['random', 'Random colours (per part)'], ['normals', 'Normals'], ['uv', 'UV checker']];
-const MODE_ID = { lit: 0, base: 1, normals: 2, uv: 3, clay: 4, map: 5, matcap: 6, random: 7 };
+  ['random', 'Random colours (per part)'], ['normals', 'Normals'], ['uv', 'UV checker'],
+  ['problems', 'Problems'], ['density', 'Texel density']];
+const MODE_ID = { lit: 0, base: 1, normals: 2, uv: 3, clay: 4, map: 5, matcap: 6, random: 7, problems: 8, density: 9 };
+const INSPECT = new Set(['problems', 'density']);
+// which problems the Inspect mode colours (flag bits of kurator/mesh3d/checks.py)
+export const INSP_MASKS = { all: ['Everything', 255], overlap: ['UVs: overlapping or no area', 2 | 64], mirrored: ['UVs: mirrored', 1],
+  mesh: ['Mesh: holes, non-manifold, flipped, degenerate', 4 | 8 | 16 | 32 | 128] };
+// drawn in this order over the model (later ones on top): colour, label, flag names, bits
+export const INSP_LEGEND = [['#408cff', 'Mirrored UVs', ['flipped'], 1], ['#ff3833', 'Overlapping UVs', ['overlap'], 2],
+  ['#ff8c1f', 'Degenerate / no UV area', ['degenerate', 'nouv'], 68], ['#b85aff', 'Flipped (winding or normals)', ['winding', 'against'], 160],
+  ['#ffdb1f', 'Open or non-manifold edges', ['open', 'nonmanifold'], 24]];
+const hex3 = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+/** A texel density for people: px/m (and px/cm) when the units are known. */
+export function fmtDensity(v, per) {
+  if (v == null) return '–';
+  if (per === 'm') return `${fmtNum(Math.round(v))} px/m (${(v / 100).toFixed(v < 1000 ? 2 : 1)} px/cm)`;
+  return `${fmtNum(+v.toPrecision(3))} px per ${per || 'unit'}`;
+}
+const DENSITY_REFS = [256, 512, 1024, 2048, 4096];       // px/m, common game targets
 
 // Matcaps: a lit sphere, drawn here (no image files). base: colour; spec: highlight strength and
 // tightness; wrap: light reaching round the side (wax, jade); chrome: a reflected sky and ground
@@ -265,6 +297,9 @@ export class MeshView {
     this.dxNormals = !!P.dx;
     this.matcap = MATCAPS[P.matcap] ? P.matcap : 'clay';
     this.cavity = !!P.cavity;
+    this.inspMask = INSP_MASKS[P.inspMask] ? P.inspMask : 'all';
+    this.inspRef = P.inspRef || 'median';      // 'median' of the model, or px/m
+    this.insp = null;                          // {head, error, loading} of the Inspect data for this model
     this.showMap = null;
     this.onChange = () => {};
     if (this.ok) this.initGL();
@@ -273,7 +308,88 @@ export class MeshView {
     this.ro.observe(this.canvas);
   }
 
-  savePrefs() { prefs.set('mesh', { mode: this.mode, lights: this.lights, smooth: this.smoothPref, dx: this.dxNormals, matcap: this.matcap, cavity: this.cavity, behind: this.envBehind }); }
+  savePrefs() {
+    prefs.set('mesh', { mode: this.mode, lights: this.lights, smooth: this.smoothPref, dx: this.dxNormals, matcap: this.matcap, cavity: this.cavity,
+      behind: this.envBehind, inspMask: this.inspMask, inspRef: this.inspRef });
+  }
+
+  /** Inspect modes: per-vertex problem flags and texel density from the server (fetched once per model). */
+  async ensureInspect() {
+    if (!this.n || this.insp?.id === this.id || this.loc.insp < 0) return;
+    const id = this.id, token = this.token;
+    this.insp = { id, loading: true };
+    this.onChange();
+    try {
+      const r = await fetch(`/api/items/${id}/inspect/vertices`);
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+      const buf = await r.arrayBuffer();
+      if (token !== this.token) return;
+      const dv = new DataView(buf);
+      if (dv.getUint32(0, true) !== 0x534e494b) throw new Error('bad inspect data');   // 'KINS'
+      const hl = dv.getUint32(4, true);
+      const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, hl)));
+      const nv = head.vertices, nt = head.triangles;
+      if (nv !== this.head.vertices || nt !== this.head.triangles) throw new Error('the model changed - open it again');
+      const off = 8 + hl, pad = (4 - (nt % 4)) % 4;
+      const flags = new Uint8Array(buf, off, nt);
+      const gl = this.gl;
+      if (head.density) {
+        gl.bindVertexArray(this.vao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.bufs.insp);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(buf, off + nt + pad, nv), gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(this.loc.insp);
+        gl.vertexAttribPointer(this.loc.insp, 1, gl.FLOAT, false, 0, 0);
+        gl.bindVertexArray(null);
+      }
+      this.insp = { id, head, flags, madeFor: null, ranges: [] };
+    } catch (e) {
+      if (token === this.token) this.insp = { id, error: e.message };
+    }
+    this.draw();
+    this.onChange();
+  }
+
+  /** The problem triangles, one index range per colour (for the chosen kind of problem), drawn again
+   * over the model: exact per triangle, where colours at the vertices would bleed over big faces. */
+  inspectRanges() {
+    const st = this.insp;
+    if (!st?.flags) return [];
+    const mask = INSP_MASKS[this.inspMask][1];
+    if (st.madeFor === mask) return st.ranges;
+    const idx = this.geo.idx, fl = st.flags, nt = fl.length;
+    const parts = INSP_LEGEND.map(([c, , , bits]) => ({ col: hex3(c), bits: bits & mask, list: [] }));
+    for (let t = 0; t < nt; t++) {
+      const f = fl[t] & mask;
+      if (!f) continue;
+      for (let k = parts.length - 1; k >= 0; k--) {         // the colour on top only
+        if (f & parts[k].bits) { parts[k].list.push(t); break; }
+      }
+    }
+    const total = parts.reduce((a, p) => a + p.list.length, 0);
+    const out = new Uint32Array(total * 3);
+    let o = 0;
+    st.ranges = parts.map((p) => {
+      const start = o;
+      for (const t of p.list) { out[o++] = idx[t * 3]; out[o++] = idx[t * 3 + 1]; out[o++] = idx[t * 3 + 2]; }
+      return { col: p.col, start, count: o - start };
+    }).filter((r) => r.count);
+    const gl = this.gl;
+    gl.bindVertexArray(null);                                 // (an element buffer bound with the VAO would become its own)
+    if (!this.bufs.inspIdx) this.bufs.inspIdx = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.bufs.inspIdx);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, out, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
+    st.madeFor = mask;
+    return st.ranges;
+  }
+
+  /** The texel density the colours compare with, in pixels per unit of the model. */
+  densityRef() {
+    const h = this.insp?.head;
+    if (!h?.median) return 1;
+    if (this.inspRef !== 'median' && h.per_m) return +this.inspRef * (h.median / h.per_m);   // px/m -> px/unit
+    return h.median;
+  }
 
   /** An HDRI from the library as the light (and, if wanted, the background). */
   async loadEnv(id) {
@@ -331,7 +447,7 @@ export class MeshView {
     this.prog = p;
     const U = (n) => gl.getUniformLocation(p, n);
     this.loc = { pos: gl.getAttribLocation(p, 'aPos'), nrm: gl.getAttribLocation(p, 'aNrm'), uv: gl.getAttribLocation(p, 'aUV'),
-      col: gl.getAttribLocation(p, 'aCol'), curv: gl.getAttribLocation(p, 'aCurv'), view: U('uView'), proj: U('uProj'), mode: U('uMode'), smooth: U('uSmooth'),
+      col: gl.getAttribLocation(p, 'aCol'), curv: gl.getAttribLocation(p, 'aCurv'), insp: gl.getAttribLocation(p, 'aDens'), inspCol: U('uInspCol'), ref: U('uRef'), view: U('uView'), proj: U('uProj'), mode: U('uMode'), smooth: U('uSmooth'),
       color: U('uColor'), emissive: U('uEmissive'), metalF: U('uMetalF'), roughF: U('uRoughF'), vcol: U('uVCol'), has: U('uHas'), showMap: U('uShowMap'), normalY: U('uNormalY'),
       lightDir: U('uLightDir'), lightCol: U('uLightCol'), sky: U('uSky'), ground: U('uGround'), exposure: U('uExposure'),
       samplers: ['uBase', 'uNormal', 'uEmis', 'uOcc', 'uMR', 'uMatcap'].map(U), partCol: U('uPartCol'), cavity: U('uCavity'), radius: U('uRadius'),
@@ -352,7 +468,7 @@ export class MeshView {
     gl.bindVertexArray(null);
     this.envTex = gl.createTexture();
     this.vao = gl.createVertexArray();
-    this.bufs = { pos: gl.createBuffer(), nrm: gl.createBuffer(), uv: gl.createBuffer(), col: gl.createBuffer(), idx: gl.createBuffer(), curv: gl.createBuffer() };
+    this.bufs = { pos: gl.createBuffer(), nrm: gl.createBuffer(), uv: gl.createBuffer(), col: gl.createBuffer(), idx: gl.createBuffer(), curv: gl.createBuffer(), insp: gl.createBuffer() };
     this.white = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, this.white);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
@@ -492,7 +608,9 @@ export class MeshView {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.bufs.idx);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
     if (this.loc.curv >= 0) { gl.disableVertexAttribArray(this.loc.curv); gl.vertexAttrib1f(this.loc.curv, 0); }
+    if (this.loc.insp >= 0) { gl.disableVertexAttribArray(this.loc.insp); gl.vertexAttrib1f(this.loc.insp, 0); }
     gl.bindVertexArray(null);
+    this.insp = null;
     this.geo = { pos, nrm, idx };   // for the cavity, worked out when first wanted
     this.curvFor = null;
     this.n = idx.length;
@@ -567,6 +685,8 @@ export class MeshView {
     if (opts.dx != null) this.dxNormals = opts.dx;
     if (opts.matcap && MATCAPS[opts.matcap]) { this.matcap = opts.matcap; if (!opts.mode) { this.mode = 'matcap'; this.showMap = null; } }
     if (opts.cavity != null) this.cavity = opts.cavity;
+    if (opts.inspMask && INSP_MASKS[opts.inspMask]) this.inspMask = opts.inspMask;
+    if (opts.inspRef) this.inspRef = opts.inspRef;
     this.savePrefs();
     this.draw();
     this.onChange();
@@ -663,6 +783,9 @@ export class MeshView {
     gl.uniform1i(L.showMap, ROLE_SLOT[this.showMap] ?? 0);
     L.samplers.forEach((s, k) => gl.uniform1i(s, k));
     if (this.cavity) this.ensureCurvature();
+    if (INSPECT.has(this.mode) && this.showMap == null) this.ensureInspect();
+    gl.uniform4f(L.inspCol, 0, 0, 0, 0);
+    gl.uniform1f(L.ref, this.densityRef());
     gl.uniform1i(L.cavity, this.cavity ? 1 : 0);
     gl.uniform1f(L.radius, this.radius || 1);
     this.bindMatcap();
@@ -688,6 +811,21 @@ export class MeshView {
       gl.uniform3fv(L.partCol, partColour(gi));
       gl.drawElements(gl.TRIANGLES, g.count * 3, gl.UNSIGNED_INT, g.start * 12);
     });
+    if (this.mode === 'problems' && this.showMap == null && this.insp?.flags) {   // the problem triangles on top
+      const ranges = this.inspectRanges();
+      gl.bindVertexArray(this.vao);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.bufs.inspIdx);
+      gl.enable(gl.POLYGON_OFFSET_FILL);
+      gl.polygonOffset(-1, -2);
+      gl.depthFunc(gl.LEQUAL);
+      for (const r of ranges) {
+        gl.uniform4f(L.inspCol, r.col[0], r.col[1], r.col[2], 1);
+        gl.drawElements(gl.TRIANGLES, r.count, gl.UNSIGNED_INT, r.start * 4);
+      }
+      gl.disable(gl.POLYGON_OFFSET_FILL);
+      gl.depthFunc(gl.LESS);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.bufs.idx);       // the VAO's own triangles back
+    }
     gl.bindVertexArray(null);
   }
 
@@ -720,6 +858,7 @@ export class MeshView {
           sel(VIEW_MODES, this.mode, (v) => this.set({ mode: v })),
           this.mode === 'matcap' ? sel(Object.entries(MATCAPS).map(([k, m]) => [k, m.name]), this.matcap, (v) => this.set({ matcap: v }))
             : this.lightsSelect()),
+        INSPECT.has(this.mode) ? this.inspectControls(sel) : null,
         /^hdri:/.test(this.lights) && this.mode !== 'matcap' ? el('div', { class: 'mv-row' },
           el('label', { class: 'chk', title: 'The HDRI behind the model (else the viewer\'s background)' },
             (() => { const c = el('input', { type: 'checkbox' }); c.checked = this.envBehind; c.onchange = () => this.set({ behind: c.checked }); return c; })(), 'Show it behind'),
@@ -738,6 +877,33 @@ export class MeshView {
     this.onChange = paint;
     paint();
     return box;
+  }
+
+  /** Inspect modes: which problems, or what the texel density is compared with, and a legend. */
+  inspectControls(sel) {
+    const st = this.insp;
+    if (!st || st.loading) return el('div', { class: 'mv-hint', text: 'Inspecting the model (all its triangles)…' });
+    if (st.error) return el('div', { class: 'mv-hint err', text: `Inspect: ${st.error}` });
+    const h = st.head;
+    if (this.mode === 'problems') {
+      const counts = h.flag_counts || {}, mask = INSP_MASKS[this.inspMask][1];
+      return el('div', { class: 'mv-insp' },
+        el('div', { class: 'mv-row' }, sel(Object.entries(INSP_MASKS).map(([k, [t]]) => [k, t]), this.inspMask, (v) => this.set({ inspMask: v }))),
+        [...INSP_LEGEND].reverse().filter((x) => x[3] & mask).map(([c, t, keys]) => {
+          const n = keys.reduce((a, k) => a + (counts[k] || 0), 0);
+          return el('div', { class: 'mv-leg' + (n ? '' : ' none'), title: 'triangles' }, el('i', { style: { background: c } }), el('span', { text: t }), el('b', { text: n ? fmtNum(n) : '–' }));
+        }),
+        h.thinned ? el('div', { class: 'mv-hint', text: 'Shown on the thinned model; counted on all triangles.' }) : null);
+    }
+    if (!h.density) return el('div', { class: 'mv-hint', text: 'No texture coordinates: no texel density.' });
+    const med = fmtDensity(h.per_m ?? h.median, h.per_m != null ? 'm' : h.per).replace(/ \(.*/, '');
+    const opts = [['median', `Median of the model: ${med}`],
+      ...(h.per_m != null ? DENSITY_REFS.map((v) => [String(v), `${fmtNum(v)} px/m (${v / 100} px/cm)`]) : [])];
+    return el('div', { class: 'mv-insp' },
+      el('div', { class: 'mv-row' }, sel(opts, h.per_m != null ? this.inspRef : 'median', (v) => this.set({ inspRef: v }))),
+      el('div', { class: 'insp-ramp' }),
+      el('div', { class: 'hdr-ticks' }, ['¼×', '½×', '1×', '2×', '4×'].map((t) => el('span', { text: t }))),
+      el('div', { class: 'mv-hint', text: 'Texture pixels per length of surface: blue fewer, red more than that. Dark grey: no UVs.' }));
   }
 
   /** Built-in lights, then the HDRIs in the library (2:1 EXR / HDR panoramas). */

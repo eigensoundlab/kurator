@@ -37,15 +37,34 @@ def _i8(n: np.ndarray) -> np.ndarray:
     return out
 
 
+def _order(m: Mesh) -> tuple[np.ndarray, np.ndarray]:
+    """(material of each triangle, -1 for none; the order the viewer gets them in: by material)."""
+    nmat = len(m.materials)
+    fm = m.face_mat if m.face_mat is not None else np.full(len(m.faces), -1, np.int32)
+    fm = np.where((fm >= 0) & (fm < nmat), fm, -1).astype(np.int32)
+    return fm, np.argsort(fm, kind="stable")
+
+
+def layout(mesh: Mesh) -> tuple[np.ndarray, np.ndarray, int]:
+    """How pack() hands the model to the viewer: (the original triangle each of the viewer's triangles
+    is, the viewer's triangles as its vertex numbers, number of vertices) - so per-triangle facts
+    (kurator/mesh3d/checks.py) can be coloured on the model."""
+    m = thin(mesh, VIEW_TRIANGLES)
+    kept = getattr(m, "_kept", None) if m is not mesh else None
+    src = np.arange(len(m.faces)) if kept is None else kept
+    _fm, order = _order(m)
+    if m.corner_uv is not None or m.corner_normals is not None:
+        n = len(order)
+        return src[order], np.arange(3 * n, dtype=np.int64).reshape(-1, 3), 3 * n
+    return src[order], np.asarray(m.faces, np.int64)[order], len(m.vertices)
+
+
 def pack(mesh: Mesh) -> tuple[bytes, list]:
     """(body, textures): textures[k] is the TexRef the header's map {"tex": k} refers to."""
     m = thin(mesh, VIEW_TRIANGLES)
     v = np.ascontiguousarray(m.vertices, np.float32)
     f = np.ascontiguousarray(m.faces, np.int64)
-    nmat = len(m.materials)
-    fm = m.face_mat if m.face_mat is not None else np.full(len(f), -1, np.int32)
-    fm = np.where((fm >= 0) & (fm < nmat), fm, -1).astype(np.int32)
-    order = np.argsort(fm, kind="stable")
+    fm, order = _order(m)
     f, fm = f[order], fm[order]
     corner_uv = m.corner_uv[order] if m.corner_uv is not None else None
     corner_n = m.corner_normals[order] if m.corner_normals is not None else None

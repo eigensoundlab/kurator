@@ -1,6 +1,7 @@
 // Right-hand panel: preview + metadata of the focused item, and a summary of the selection.
 
 import { hdriSection, passesSection } from './exrui.js';
+import { inspectSection } from './inspectui.js';
 import { isPsd, layersSection } from './psdui.js';
 import { api, originalUrl, thumbUrl } from './api.js';
 import { AUDIO, el, extOf, setKids, fmtBytes, fmtDate, fmtDuration, fmtNum, prefs, SOURCE_LABEL, VIEWABLE } from './util.js';
@@ -257,6 +258,7 @@ export class Panel {
       if (mm.backup) mm.backup = 'Blender backup file (.blend1)';
       if (Object.keys(mm).length) parts.push(section('3D model', kvTable(mm), true));
     }
+    if (d.kind === 'model' && d.status === 1) parts.push(inspectSection(this.app, d));
     const info = {};
     for (const k of ['title', 'artist', 'album', 'albumartist', 'genre', 'composer', 'year', 'bpm', 'key', 'initial_key', 'comment', 'copyright', 'publisher', 'author', 'creator', 'producer', 'editor']) if (m[k]) info[k] = m[k];
     if (Object.keys(info).length) parts.push(section('Info', kvTable(info), true));

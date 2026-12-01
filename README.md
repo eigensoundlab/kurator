@@ -10,7 +10,8 @@ sort and move them comfortably. Every file keeps its **original date and metadat
 > moving, copying, renaming and deleting with undo, move rules, XMP sidecars, live folder updates,
 > backups to disks and to the cloud (Google Drive and others via rclone), vector/document/art-app
 > previews, sound files with a **waveform view, loudness, tempo and key**, 3D models (previews and a
-> 3D viewer with matcaps and cavity), **Blender files: material report and renders**, video,
+> 3D viewer with matcaps and cavity, **Inspect: UV layout, texel density, scale and mesh checks**),
+> **Blender files: material report and renders**, video,
 > projects you work inside, similar images, version stacks, colour and shape filters, a timeline,
 > sprite sheets and texture atlases, a **lit preview for 2D art with normal/glow/depth maps**, **print
 > previews (CMYK inks, ink limit, proofing, PDF boxes and spot colours)**, **Unity sprite import
@@ -422,6 +423,23 @@ group of the type filter.
     the lights or the HDRI, **L** switches to the next. *Smooth* uses the file's normals; *DirectX
     normals* flips the green channel of normal maps made for DirectX/Unreal. glTF metallic and
     roughness factors count, so a chrome ball looks like chrome.
+- **Inspect** (side panel, for 3D models; opening it checks every triangle - a big model takes a few
+  seconds): what game and production pipelines trip over.
+  - **Mesh:** closed or not, open edges (holes, or an open surface's border), non-manifold edges,
+    neighbours facing opposite ways, triangles whose normals point against their winding,
+    degenerate triangles, loose parts.
+  - **Scale:** the bounding box in the file's units (glTF and Blender: metres; FBX and 3MF say), with
+    a warning when the size is far from what an object usually is.
+  - **UVs:** islands, mirrored islands, overlapping UV area (fine for mirrored or stacked parts;
+    lightmaps and baking need unique UVs), space used, UVs outside 0-1 and UDIM tiles, triangles with
+    no UV area - and the **UV layout over the material's texture**, overlapping triangles red,
+    mirrored blue.
+  - **Texel density:** texture pixels per metre (and per cm) with each material's own base colour
+    texture (1024 px assumed without one): the median and the spread over the surface.
+  - In the 3D viewer, **I** (or the View menu) colours the **problems** on the model - each triangle
+    exactly; choose everything, overlapping UVs, mirrored UVs or mesh problems - then the **texel
+    density** as a heat map (blue fewer, red more pixels than the model's median or a target of
+    256-4096 px/m) with a fine checker that shows stretching.
 - **Textures assigned or not:** the side panel lists the maps a model uses, in red the ones that
   aren't found. Textures referenced with a path from another computer (`C:\Users\artist\...`) or
   another extension are looked up by name next to the model and in `textures/`, `Textures/`,
