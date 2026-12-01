@@ -650,8 +650,7 @@ def places() -> dict:
                 drives = []
         else:
             drives = [f"{c}:\\" for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ" if os.path.exists(f"{c}:\\")]
-        names = drive_names(drives)
-        return {"places": named, "drives": [{"name": names.get(d, d), "path": d} for d in drives]}
+        return {"places": named, "drives": named_drives(drives, drive_names(drives))}
     drives = ["/"]
     for base in ("/Volumes", "/media", "/mnt"):
         if os.path.isdir(base):
@@ -661,6 +660,12 @@ def places() -> dict:
             except OSError:
                 pass
     return {"places": named, "drives": [{"name": os.path.basename(d) or d, "path": d} for d in drives]}
+
+
+def named_drives(drives: list[str], names: dict) -> list[dict]:
+    """Drives with their names; an empty CD/DVD or card-reader drive (None) is left out, as Explorer
+    hides empty drives. A drive that didn't answer in time keeps its letter."""
+    return [{"name": names.get(d) or d, "path": d} for d in drives if not (d in names and names[d] is None)]
 
 
 _drive_cache: dict = {}
@@ -679,8 +684,9 @@ def drive_label(kind: int, label: str, letter: str, remote: str = "") -> str:
 
 
 def drive_names(drives: list[str], timeout: float = 1.5) -> dict[str, str]:
-    """Windows: each drive's name (its label, or what kind of drive it is). Asked in parallel, at most
-    `timeout` seconds in all - a sleeping network drive keeps its letter; remembered for a minute."""
+    """Windows: each drive's name (its label, or what kind of drive it is; None for a removable or
+    CD/DVD drive with nothing in it). Asked in parallel, at most `timeout` seconds in all - a sleeping
+    network drive keeps its letter; remembered for a minute."""
     key = tuple(drives)
     hit = _drive_cache.get(key)
     if hit and time.time() - hit[0] < 60:
@@ -688,14 +694,17 @@ def drive_names(drives: list[str], timeout: float = 1.5) -> dict[str, str]:
     import ctypes
     from concurrent.futures import ThreadPoolExecutor, wait
 
-    def one(d: str) -> str:
+    def one(d: str) -> str | None:
         k32 = ctypes.windll.kernel32
         old = ctypes.c_uint()
         k32.SetThreadErrorMode(0x0001, ctypes.byref(old))     # no "insert a disk" box for an empty drive
         letter = d.rstrip("\\")
         kind = k32.GetDriveTypeW(ctypes.c_wchar_p(d))
         buf = ctypes.create_unicode_buffer(261)
-        label = buf.value if k32.GetVolumeInformationW(ctypes.c_wchar_p(d), buf, 261, None, None, None, None, 0) else ""
+        ok = k32.GetVolumeInformationW(ctypes.c_wchar_p(d), buf, 261, None, None, None, None, 0)
+        if not ok and kind in (2, 5):                        # no disc, no card: nothing to browse
+            return None
+        label = buf.value if ok else ""
         remote = ""
         if kind == 4:
             rb = ctypes.create_unicode_buffer(1024)

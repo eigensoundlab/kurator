@@ -18,6 +18,12 @@ def test_drive_labels_as_explorer_shows_them():
     assert fileops.drive_label(4, "Archive", "Z:", "\\\\nas\\art") == "Archive (Z:)"
 
 
+def test_empty_drives_are_left_out():
+    drives = ["C:\\", "E:\\", "Z:\\"]
+    got = fileops.named_drives(drives, {"C:\\": "Local disk (C:)", "E:\\": None})     # Z: didn't answer in time
+    assert got == [{"name": "Local disk (C:)", "path": "C:\\"}, {"name": "Z:\\", "path": "Z:\\"}]
+
+
 def test_places_name_every_drive():
     p = fileops.places()
     assert p["drives"] and all(d["name"] for d in p["drives"])
