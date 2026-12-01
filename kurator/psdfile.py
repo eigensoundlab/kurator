@@ -24,8 +24,9 @@ import numpy as np
 from PIL import Image
 
 EXTS = (".psd", ".psb")
-# image resources worth keeping: thumbnail (new / old), version info, resolution, ICC profile, EXIF, XMP
-KEEP = {1036, 1033, 1057, 1005, 1039, 1058, 1060}
+# image resources worth keeping: thumbnail (new / old), version info, resolution, ICC profile, EXIF, XMP,
+# and what the extra channels are: names (Pascal, Unicode) and display info (new, old) - spot colours
+KEEP = {1036, 1033, 1057, 1005, 1039, 1058, 1060, 1006, 1045, 1077, 1007}
 MAX_LAYERS = 2000
 PSD_TOOLS_UP_TO = 1 << 30        # psd-tools reads a whole file into memory: previews use it only up to this
 _cache: OrderedDict = OrderedDict()          # (path, size, mtime) -> PSDImage, the last two opened
@@ -76,11 +77,13 @@ def sections(path: str) -> dict:
         (n,) = struct.unpack(">Q" if big else ">I", f.read(8 if big else 4))
         start = f.tell()
         hd["layers"] = 0
+        hd["merged_alpha"] = False
         if n >= (10 if big else 6):                         # layer info: its length, then the layer count
             (li,) = struct.unpack(">Q" if big else ">I", f.read(8 if big else 4))
             if li >= 2:
                 (cnt,) = struct.unpack(">h", f.read(2))
                 hd["layers"] = abs(cnt)                     # negative: the first alpha channel is the merged transparency
+                hd["merged_alpha"] = cnt < 0
         f.seek(start + n)                                   # past the layer and mask information
         hd["image_at"] = f.tell()
     hd["resources"] = res
@@ -111,23 +114,77 @@ def thumbnail(resources: dict) -> Image.Image | None:
     return None
 
 
-def _unpackbits(row: bytes, n: int) -> bytes:
-    return Image.frombytes("L", (n, 1), row, "packbits", "L").tobytes()
+COLOURS = {1: 1, 2: 1, 3: 3, 4: 4, 7: 0, 8: 1, 9: 3}     # colour channels per mode (multichannel: none)
 
 
-def merged(path: str, target: int | None = None, info: dict | None = None) -> tuple[Image.Image, tuple[int, int]]:
-    """The merged picture, every n-th row and column so it is still at least twice `target`
-    (all of it without a target). RGB, greyscale and CMYK, 8 or 16 bits, raw or RLE."""
-    hd = info or sections(path)
-    w, h, depth, mode, chans = hd["width"], hd["height"], hd["depth"], hd["mode"], hd["channels"]
-    if depth not in (8, 16) or mode not in (1, 3, 4):     # greyscale, RGB, CMYK
-        raise PsdError(f"merged picture in {depth}-bit colour mode {mode}: not read here")
-    colours = {1: 1, 3: 3, 4: 4}[mode]
-    use = min(chans, colours + 1)                         # the colours and one alpha
+def _pascal_names(d: bytes) -> list[str]:
+    out, i = [], 0
+    while i < len(d):
+        n = d[i]
+        out.append(d[i + 1:i + 1 + n].decode("mac_roman", "replace"))
+        i += 1 + n
+    return out
+
+
+def _unicode_names(d: bytes) -> list[str]:
+    out, i = [], 0
+    while i + 4 <= len(d):
+        (n,) = struct.unpack(">I", d[i:i + 4])
+        i += 4
+        name = d[i:i + 2 * n].decode("utf-16-be", "replace")
+        out.append(name.rstrip("\0"))
+        i += 2 * n
+    return out
+
+
+def _display(d: bytes, new: bool) -> list[dict]:
+    """DisplayInfo: per extra channel its colour (colour space + four 16-bit values), solidity and kind
+    (0 alpha, 1 inverted alpha, 2 spot colour). Resource 1077 has a version first and 13 bytes a
+    channel; the older 1007 has 14."""
+    out = []
+    i, step = (4, 13) if new else (0, 14)
+    while i + 13 <= len(d):
+        space, c1, c2, c3, c4, opacity = struct.unpack(">H4HH", d[i:i + 12])
+        out.append({"space": space, "values": (c1, c2, c3, c4), "opacity": opacity, "kind": d[i + 12]})
+        i += step
+    return out
+
+
+def extra_channels(hd: dict) -> list[dict]:
+    """The channels after the colour ones: [{'index', 'name', 'kind': 'transparency' | 'alpha' |
+    'spot', 'colour': (space, values), 'solidity': 0..1}] in file order."""
+    res = hd.get("resources", {})
+    colours = COLOURS.get(hd["mode"], 3)
+    n = hd["channels"] - colours
+    if n <= 0:
+        return []
+    names = _unicode_names(res[1045]) if res.get(1045) else _pascal_names(res.get(1006, b""))
+    info = _display(res[1077], True) if res.get(1077) else _display(res.get(1007, b""), False)
+    user = max(len(names), len(info))
+    out = []
+    first = colours
+    if hd.get("merged_alpha") or n > user:              # the merged picture's transparency comes first
+        out.append({"index": colours, "name": "Transparency", "kind": "transparency"})
+        first += 1
+    for k in range(hd["channels"] - first):
+        di = info[k] if k < len(info) else None
+        kind = "spot" if (di and di["kind"] == 2) or hd["mode"] == 7 else "alpha"
+        out.append({"index": first + k, "name": names[k] if k < len(names) else f"Channel {k + 1}", "kind": kind,
+                    "colour": (di["space"], di["values"]) if di else None,
+                    "solidity": min(1.0, (di["opacity"] if di else 100) / 100)})
+    return out
+
+
+def read_channels(path: str, hd: dict, which: list[int], target: int | None = None) -> np.ndarray:
+    """Channels of the merged picture as stored (8 bits; 16 are shifted), every n-th row and column
+    so they are still at least twice `target`: (len(which), h, w) uint8."""
+    w, h, depth, chans = hd["width"], hd["height"], hd["depth"], hd["channels"]
+    if depth not in (8, 16):
+        raise PsdError(f"{depth}-bit channels: not read here")
     step = max(1, max(w, h) // (2 * target)) if target else 1
     rows = range(0, h, step)
     bps = depth // 8
-    out = np.empty((use, len(rows), (w + step - 1) // step), np.uint8)
+    out = np.empty((len(which), len(rows), (w + step - 1) // step), np.uint8)
     with open(path, "rb") as f:
         f.seek(hd["image_at"])
         (comp,) = struct.unpack(">H", f.read(2))
@@ -138,7 +195,7 @@ def merged(path: str, target: int | None = None, info: dict | None = None) -> tu
         elif comp != 0:
             raise PsdError("the merged picture is ZIP-compressed: not read here")
         base = f.tell()
-        for c in range(use):
+        for j, c in enumerate(which):
             for k, y in enumerate(rows):
                 if comp == 1:
                     i = c * h + y
@@ -148,18 +205,43 @@ def merged(path: str, target: int | None = None, info: dict | None = None) -> tu
                     f.seek(base + (c * h + y) * w * bps)
                     raw = f.read(w * bps)
                 a = np.frombuffer(raw, np.uint8 if bps == 1 else ">u2")[::step]
-                out[c, k, :] = a if bps == 1 else (a >> 8).astype(np.uint8)
-    pic = np.moveaxis(out, 0, -1)
+                out[j, k, :] = a if bps == 1 else (a >> 8).astype(np.uint8)
+    return out
+
+
+def _unpackbits(row: bytes, n: int) -> bytes:
+    return Image.frombytes("L", (n, 1), row, "packbits", "L").tobytes()
+
+
+def merged(path: str, target: int | None = None, info: dict | None = None) -> tuple[Image.Image, tuple[int, int]]:
+    """The merged picture, every n-th row and column so it is still at least twice `target`
+    (all of it without a target). RGB, greyscale, CMYK and multichannel, 8 or 16 bits, raw or RLE.
+    Spot colour and alpha channels are not transparency: only the merged transparency is."""
+    hd = info or sections(path)
+    w, h, depth, mode = hd["width"], hd["height"], hd["depth"], hd["mode"]
+    if depth not in (8, 16) or mode not in (1, 3, 4, 7):     # greyscale, RGB, CMYK, multichannel
+        raise PsdError(f"merged picture in {depth}-bit colour mode {mode}: not read here")
+    extra = extra_channels(hd)
+    if mode == 7:                                         # multichannel: every channel an ink - mix them
+        from .output import composite, psd_inks
+        inks, idx = psd_inks(extra)
+        if not inks:
+            raise PsdError("a multichannel file without ink channels")
+        planes = 255 - read_channels(path, hd, idx, target)
+        return Image.fromarray(composite(planes, inks)), (w, h)
+    colours = COLOURS[mode]
+    alpha = [e["index"] for e in extra if e["kind"] == "transparency"][:1]
+    pic = np.moveaxis(read_channels(path, hd, list(range(colours)) + alpha, target), 0, -1)
     if mode == 4:                                       # Photoshop stores CMYK inverted; to sRGB with its profile later
         im = Image.fromarray(np.ascontiguousarray(255 - pic[..., :4]), "CMYK")
     elif mode == 3:
-        im = Image.fromarray(pic[..., :3], "RGB")
-        if use > 3:
-            im.putalpha(Image.fromarray(pic[..., 3]))
+        im = Image.fromarray(np.ascontiguousarray(pic[..., :3]), "RGB")
+        if alpha:
+            im.putalpha(Image.fromarray(np.ascontiguousarray(pic[..., 3])))
     else:
-        im = Image.fromarray(pic[..., 0], "L")
-        if use > 1:
-            im = Image.merge("LA", (im, Image.fromarray(pic[..., 1])))
+        im = Image.fromarray(np.ascontiguousarray(pic[..., 0]), "L")
+        if alpha:
+            im = Image.merge("LA", (im, Image.fromarray(np.ascontiguousarray(pic[..., 1]))))
     return im, (w, h)
 
 

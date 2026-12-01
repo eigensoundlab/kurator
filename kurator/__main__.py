@@ -59,6 +59,7 @@ def main(argv: list[str] | None = None) -> None:
         db.remake_previews("ext IN ('.exr', '.hdr')")
         db.set_setting("previews.pictures", 2)
     os.environ["KURATOR_SVG_ALL"] = "1" if db.get_setting("svg_all", False) else "0"
+    os.environ["KURATOR_GHOSTSCRIPT_ALLOW_OLD"] = "1" if db.get_setting("gs_allow_old", False) else "0"   # read in workers too
     from . import __version__
     if db.get_setting("errors.retried", "") != __version__:   # a new version may read files the old one couldn't
         with db.write_lock:

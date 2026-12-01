@@ -160,7 +160,7 @@ async function viewerItems(app, x, y) {
       { label: 'Background', items: BGS.map((b) => ({ label: b[0].toUpperCase() + b.slice(1), checked: v.bg === b, run: () => v.setBg(b) })) },
       { label: 'Pixel-art zoom', key: 'N', checked: !!v.pixel, run: () => v.togglePixel() });
     if (v.root.classList.contains('has-maps')) own.push({ label: 'Lit preview', key: 'L', checked: !!v.litOn, run: () => v.toggleLit() });
-    if (v.inksOk) own.push({ label: 'Inks', key: 'I', checked: !!v.inksOn, run: () => v.toggleInks() });
+    if (v.inksOk) own.push({ label: 'Output (inks)', key: 'I', checked: !!v.inksOn, run: () => v.toggleInks() });
     if (/^svgz?$/.test(ext)) {
       const all = v.svgAll ?? !!app.state?.svg_all;
       own.push({ label: 'Show what is outside the page', checked: all, run: () => v.setSvgAll(!all) });

@@ -138,10 +138,18 @@ def inks(path: str, proof_path: str | None = None, max_side: int = MAX_INK_SIDE)
         prof = icc_profile(icc)
         return {"cmyk": np.asarray(img, np.uint8), "gamut": None, "source": "file",
                 "profile": describe(prof) if prof is not None else ""}
+    return separate(img, icc, proof_path)
+
+
+def separate(img: Image.Image, icc: bytes | None, proof_path: str | None) -> dict:
+    """An RGB (or grey) picture as the CMYK proofing profile would separate it, with the gamut mask
+    and how it comes back (the soft proof)."""
     proof = _open_profile(proof_path)
     if proof is None:
         raise ValueError("Ink views need a CMYK picture, or a CMYK proofing profile in ⚙ Settings for RGB pictures")
-    src = icc_profile(icc) or _srgb()
+    src = icc_profile(icc)
+    if src is None or colour_space(src) != "RGB":       # none, or a grey picture's grey profile
+        src = _srgb()
     rgb = img.convert("RGB")
     try:
         orig = rgb if src is _srgb() else ImageCms.profileToProfile(rgb, src, _srgb(), outputMode="RGB")

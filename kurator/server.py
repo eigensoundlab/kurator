@@ -166,6 +166,7 @@ class SettingsIn(BaseModel):
     ballistic_receive: bool | None = None   # take sessions Ballistic Foley Lab sends on this computer
     ballistic_inbox: str | None = None      # ... into this library folder ("": the default)
     capture_url: str | None = None          # where Kurator Capture is, for plan links ("": the web app)
+    gs_allow_old: bool | None = None        # use a Ghostscript older than 10.08.0 (a patched system package)
 
 
 class ConnectIn(BaseModel):
@@ -339,6 +340,7 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
             "date_sources": list(dates.SOURCES),
             "sep": os.sep,
             "proof_profile": bool(db.get_setting("proof_profile", None)),
+            "ghostscript": _gs_ok(),
             "backup_due": backup.due(db),
             "sfx": sfxlink.inbox(),
             "sessions": sessions.inbox(),
@@ -822,7 +824,8 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
                       "sessions_unpack": sessions.enabled(db), "ballistic_url": plans.address(db), "ballistic_default": plans.DEFAULT_URL,
                       "ballistic_receive": sessions.receiving(db), "ballistic_inbox": sessions.inbox_folder(db) or "",
                       "ballistic_inbox_set": bool(db.get_setting("ballistic_inbox", None)),
-                      "capture_url": plans.capture_address(db), "capture_default": plans.CAPTURE_URL})
+                      "capture_url": plans.capture_address(db), "capture_default": plans.CAPTURE_URL,
+                      "ghostscript": (gs_cache.clear(), _gs_status())[1]})   # looked for again: may be new
 
     @app.put("/api/settings")
     def put_settings(body: SettingsIn):
@@ -848,6 +851,12 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
             db.set_setting("svg_all", body.svg_all)
             os.environ["KURATOR_SVG_ALL"] = "1" if body.svg_all else "0"   # read by the SVG renderer (also in workers)
             if db.remake_previews("ext IN ('.svg', '.svgz')"):
+                scanner.request_scan()
+        if body.gs_allow_old is not None and body.gs_allow_old != db.get_setting("gs_allow_old", False):
+            db.set_setting("gs_allow_old", body.gs_allow_old)
+            os.environ["KURATOR_GHOSTSCRIPT_ALLOW_OLD"] = "1" if body.gs_allow_old else "0"   # (new indexing processes)
+            gs_cache.clear()
+            if db.remake_previews("ext IN ('.eps', '.epsf', '.ps')"):
                 scanner.request_scan()
         if body.update_check is not None:
             db.set_setting("update_check", body.update_check)
@@ -990,6 +999,88 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
             body += r["gamut"].astype("uint8").tobytes()
         return Response(body, media_type="application/octet-stream", headers={"Cache-Control": "private, no-cache"})
 
+    # -- Output preview: every ink as a plane (process and spot colours), overprint, screen printing --
+    out_cache: dict = {}
+    gs_cache: dict = {}
+
+    def _gs_status() -> dict:
+        from . import ghostscript
+        if "status" not in gs_cache:
+            gs_cache["status"] = ghostscript.status()
+        return gs_cache["status"]
+
+    def _gs_ok() -> bool:
+        return bool(_gs_status().get("ok"))
+
+    def _output_file(item_id: int):
+        row = db.cat.execute("SELECT path, ext, kind, size, mtime_ns, meta FROM files WHERE id = ?", (item_id,)).fetchone()
+        if not row or row[2] != "image":
+            raise HTTPException(404)
+        if not os.path.isfile(row[0]):
+            raise HTTPException(404, "file is missing on disk")
+        return row
+
+    @app.get("/api/items/{item_id}/output/probe")
+    def output_probe(item_id: int):
+        """Whether the Output view has inks for this file, and its spot colours (no pixels read)."""
+        from . import output
+        row = _output_file(item_id)
+        meta = json.loads(row[5]) if row[5] else {}
+        return _json(output.probe(row[0], row[1], meta, db.get_setting("proof_profile", None)))
+
+    def _separations(item_id: int, page: int) -> dict:
+        from . import output
+        row = _output_file(item_id)
+        proof = db.get_setting("proof_profile", None)
+        key = (row[0], row[3], row[4], page, proof)
+        r = out_cache.get(key)
+        if r is None:
+            try:
+                r = output.separations(row[0], row[1], page, output.MAX_SIDE, proof)
+            except output.OutputError as e:
+                raise HTTPException(415, str(e)) from None
+            except (OSError, ValueError) as e:
+                raise HTTPException(422, f"can't read the inks: {e}") from None
+            while len(out_cache) >= 3:
+                out_cache.pop(next(iter(out_cache)))
+            out_cache[key] = r
+        return r
+
+    @app.get("/api/items/{item_id}/output")
+    def item_output(item_id: int, page: int = Query(0, ge=0, le=100_000)):
+        """Every ink of a file (or page) for the Output view: 'KSEP', u32 JSON length, JSON (padded to 4),
+        then one plane of ink amounts per ink (uint8, row by row), then a gamut byte per pixel when
+        proofing an RGB picture."""
+        import numpy as np
+        r = _separations(item_id, page)
+        planes = r["planes"]
+        n, h, w = planes.shape
+        head = json.dumps({"width": w, "height": h, "inks": r["inks"], "source": r["source"], "profile": r["profile"],
+                           "gamut": r["gamut"] is not None, "page": page,
+                           "overprint_check": r["source"] == "ghostscript"}).encode()
+        head += b" " * (-len(head) % 4)
+        body = b"KSEP" + len(head).to_bytes(4, "little") + head + np.ascontiguousarray(planes, np.uint8).tobytes()
+        if r["gamut"] is not None:
+            body += np.asarray(r["gamut"], np.uint8).tobytes()
+        return Response(body, media_type="application/octet-stream", headers={"Cache-Control": "private, no-cache"})
+
+    @app.get("/api/items/{item_id}/output/overprint")
+    def item_overprint(item_id: int, page: int = Query(0, ge=0, le=100_000)):
+        """Where overprint changes what prints (PDF, Illustrator, EPS, PostScript): a greyscale PNG, white
+        where it does; X-Overprint-Share: how much of the page."""
+        import numpy as np
+        from PIL import Image
+        from . import output
+        row = _output_file(item_id)
+        try:
+            mask = output.overprint_check(row[0], row[1], page, output.MAX_SIDE)
+        except output.OutputError as e:
+            raise HTTPException(415, str(e)) from None
+        buf = io.BytesIO()
+        Image.fromarray(mask.astype(np.uint8) * 255).save(buf, "PNG")
+        return Response(buf.getvalue(), media_type="image/png",
+                        headers={"Cache-Control": "private, no-cache", "X-Overprint-Share": f"{float(mask.mean()):.5f}"})
+
     @app.get("/api/items/{item_id}/proof")
     def item_proof(item_id: int):
         from . import printinfo
@@ -1004,7 +1095,7 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
 
     def _pdf_path(item_id: int) -> str:
         row = db.cat.execute("SELECT path FROM files WHERE id = ?", (item_id,)).fetchone()
-        if not row or os.path.splitext(row[0])[1].lower() not in (".pdf", ".ai", ".tif", ".tiff", ".psd", ".psb", ".exr"):
+        if not row or os.path.splitext(row[0])[1].lower() not in (".pdf", ".ai", ".tif", ".tiff", ".psd", ".psb", ".exr", ".ps"):
             raise HTTPException(404)
         if not os.path.isfile(row[0]):
             raise HTTPException(404, "file is missing on disk")
@@ -1019,29 +1110,37 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
     def _is_exr(path: str) -> bool:
         return path.lower().endswith(".exr")
 
+    def _is_ps(path: str) -> bool:
+        return path.lower().endswith(".ps")
+
     @app.get("/api/items/{item_id}/pages")
     def pdf_pages(item_id: int):
         """Pages of a PDF (or PDF-based .ai) or a multi-page TIFF; for Photoshop files the whole
         picture, then each layer - for paging in the viewer."""
         from . import exr, pdfpages, tiff
+        from . import ghostscript as gs
         path = _pdf_path(item_id)
         try:
+            if _is_ps(path):
+                return _json(gs.pages(path))
             if _is_psd(path):
                 return _json(psdfile.pages(path))
             if _is_exr(path):
                 return _json(exr.pages(path))
             return _json(tiff.pages(path) if _is_tiff(path) else pdfpages.pages(path))
-        except (pdfpages.PageError, tiff.TiffError, psdfile.PsdError, exr.ExrError) as e:
+        except (pdfpages.PageError, tiff.TiffError, psdfile.PsdError, exr.ExrError, gs.GhostscriptError) as e:
             raise HTTPException(415, str(e)) from None
 
     @app.get("/api/items/{item_id}/page/{n}")
     def pdf_page(item_id: int, n: int, s: int = Query(1600, ge=16, le=8000)):
         from . import exr, pdfpages, tiff
+        from . import ghostscript as gs
         path = _pdf_path(item_id)
         try:
             body = (psdfile.render(path, n, s) if _is_psd(path) else tiff.render(path, n, s) if _is_tiff(path)
-                    else exr.render(path, n, s) if _is_exr(path) else pdfpages.render(path, n, s))
-        except (pdfpages.PageError, tiff.TiffError, psdfile.PsdError, exr.ExrError) as e:
+                    else exr.render(path, n, s) if _is_exr(path) else gs.render_page(path, n, s) if _is_ps(path)
+                    else pdfpages.render(path, n, s))
+        except (pdfpages.PageError, tiff.TiffError, psdfile.PsdError, exr.ExrError, gs.GhostscriptError) as e:
             raise HTTPException(404 if "no such" in str(e) else 415, str(e)) from None
         st = os.stat(path)
         return Response(body, media_type="image/webp",
@@ -1051,9 +1150,11 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
     def pdf_page_info(item_id: int, n: int):
         from . import exr, pdfpages, tiff
         path = _pdf_path(item_id)
-        if _is_tiff(path) or _is_psd(path) or _is_exr(path):
+        if _is_tiff(path) or _is_psd(path) or _is_exr(path) or _is_ps(path):
+            from . import ghostscript as gs
             try:
-                p = psdfile.pages(path) if _is_psd(path) else exr.pages(path) if _is_exr(path) else tiff.pages(path)
+                p = (psdfile.pages(path) if _is_psd(path) else exr.pages(path) if _is_exr(path)
+                     else gs.pages(path) if _is_ps(path) else tiff.pages(path))
             except (tiff.TiffError, psdfile.PsdError, exr.ExrError) as e:
                 raise HTTPException(415, str(e)) from None
             if not 0 <= n < p["count"]:

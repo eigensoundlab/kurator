@@ -1602,7 +1602,7 @@ class App {
       ['3D: L · Alt+drag', 'Next light preset · turn the lights (view modes and maps: panel top right)'],
       ['3D: I · C · M', 'Inspect: problems, then texel density · cavity · next matcap (UV layout and checks: Inspect in the side panel)'],
       ['L on 2D art', 'Lit preview with its _normal / _glow / _depth maps: the light follows the mouse'],
-      ['I', 'Inks: C, M, Y, K plates, total ink and ink limit (CMYK pictures, or RGB with a proofing profile)'],
+      ['I', 'Output: the inks it prints with - plates, spot colours, overprint (PDF, AI, EPS, PS with Ghostscript), total ink, screen-print simulation'],
       ['[ ]  PgUp PgDn', 'Pages of a PDF (in the viewer); zooming in renders the page sharper'],
       ['Videos', 'Space: play / pause · Shift+← →: 5 s back / forward · O: open in your player'],
       ['Sounds', 'Click the waveform to jump · wheel: zoom · Shift+wheel: move along · Space: play / pause · the menus switch waveform styles and row height (long sounds wrap onto rows)'],

@@ -21,6 +21,17 @@ Full release notes for each version are in [`docs/releases`](docs/releases).
   units, UV islands, mirrored and overlapping UVs, UDIM tiles, texel density in px/m with each
   material's texture, and the UV layout over the texture. In the 3D viewer **I** colours the problem
   triangles, then the texel density as a heat map.
+- **Output preview for print** (◧ Output, **I**, was ◧ Inks): every ink as a plate - CMYK, **spot
+  colour channels** of Photoshop files and TIFFs, and **Ghostscript's separations** of PDF,
+  Illustrator, EPS and PostScript files with every spot colour and **overprint** as it prints. Views:
+  Print (inks mixed in print order on paper or a garment), Plates (in colour or as film), Total ink,
+  **Overprint** (what overprinting changes), Gamut. For **screen printing** each ink can be hidden,
+  recoloured, made opaque and reordered, with a white underbase.
+- **PostScript (.ps)** previews and pages, and EPS previews, through Ghostscript 10.08.0 or newer
+  (it fixed a sandbox escape); an older one only when allowed in ⚙ Settings. Ghostscript always
+  runs sandboxed (`-dSAFER`), in a separate process with time and memory limits.
+- **Photoshop files with spot colour channels** no longer show the first spot channel as
+  transparency in their previews; multichannel files get a preview.
 - **Cite Kurator:** the DOI badge and doi:10.5281/zenodo.24717200 in the README and CITATION.cff.
 
 ## 0.20.0 – Research and archives, TIFF and Photoshop layers, recording sessions from a phone

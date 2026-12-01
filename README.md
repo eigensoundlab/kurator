@@ -14,7 +14,8 @@ sort and move them comfortably. Every file keeps its **original date and metadat
 > **Blender files: material report and renders**, video,
 > projects you work inside, similar images, version stacks, colour and shape filters, a timeline,
 > sprite sheets and texture atlases, a **lit preview for 2D art with normal/glow/depth maps**, **print
-> previews (CMYK inks, ink limit, proofing, PDF boxes and spot colours)**, **Unity sprite import
+> output previews (separations with spot colours and overprint, screen printing, ink limit, proofing,
+> PDF boxes)**, **Unity sprite import
 > settings**, **Basis Universal KTX2 textures**, **OpenEXR with render passes, an HDR view and HDRIs
 > (also as light in the 3D viewer)**, **PDF page browsing**, **TIFF pages,
 > pyramids and scientific data**, **Photoshop layers (PSD / PSB)**, **source / author / licence** per
@@ -164,8 +165,8 @@ Nothing ticked means all types. The choice is remembered.
 |---|---|---|
 | Images | jpg jpeg jfif jpe png webp gif bmp **tif tiff** avif **heic heif** jp2 j2k jpx qoi ico icns pcx sgi rgb ppm pgm pbm pnm | full (HEIC via pi-heif, decode only); TIFF: pages, pyramids, 16/32-bit and float data ([below](#tiff-and-photoshop-files)) |
 | Work files | **psd psb** (merged picture and layers), kra, ora, **procreate**, **clip** (Clip Studio), afphoto, xcf, sai, sai2, mdp, pdn | the embedded preview the app saved; Affinity/SAI/… show a card unless Windows has a thumbnail for them |
-| Vector | **svg svgz** (resvg), **ai** (PDF-based Illustrator files), **eps** (embedded preview; Ghostscript if installed), **cdr** (embedded thumbnail), afdesign, fig, sketch, xd | rendered or embedded |
-| Documents | **pdf** (first page; the viewer pages through all of them, pdfium), **indd** (XMP thumbnail), afpub, sla | first page / embedded |
+| Vector | **svg svgz** (resvg), **ai** (PDF-based Illustrator files), **eps** (embedded preview; Ghostscript 10.08+ if installed), **cdr** (embedded thumbnail), afdesign, fig, sketch, xd | rendered or embedded |
+| Documents | **pdf** (first page; the viewer pages through all of them, pdfium), **ps** (PostScript: Ghostscript 10.08+ if installed; pages in the viewer), **indd** (XMP thumbnail), afpub, sla | first page / embedded |
 | Game textures | tga, dds, blp, **ktx2**, **exr**, **hdr** | full; KTX2: uncompressed, BC1–7, **Basis Universal ETC1S and UASTC** (Kurator's own decoder), ETC2/EAC and ASTC (3D add-on), Zstd/zlib supercompression, newer Basis formats through the `basisu` tool if installed; OpenEXR (every compression, multi-part, passes; [below](#hdr-pictures-openexr-passes-and-hdris)) and Radiance HDR tone-mapped |
 | Video | **mp4 m4v mov webm ogv** (play in Kurator), mkv avi wmv flv mpg mpeg m2ts mts ts 3gp mxf vob | a frame + hover scrubbing (needs ffmpeg) |
 | 3D models | **glb gltf obj fbx stl ply dae 3mf 3ds off usda usdz vox**, **usd usdc** (3D add-on), **blend** (also .blend1), ma mb max c4d ztl zpr abc 3dm skp lwo hip spp sbs sbsar | rendered by Kurator / Blender's saved thumbnail / embedded (3MF, SketchUp) / Windows |
@@ -729,13 +730,31 @@ chip per filter (× removes it, *Clear filters* removes all but the project).
 - **Side panel:** colour mode, profile and bit depth; **print size** at the picture's own resolution
   and at 300 ppi. For PDF and Illustrator files: page size (trim box) and **bleed**, PDF version,
   **PDF/X** conformance and output intent, **spot colours** (e.g. *PANTONE 185 C*) and **fonts**.
-- **◧ Inks** (viewer, **I**) on CMYK pictures: the **C, M, Y, K plates** (in their ink colour or
-  grey), **total ink** with an adjustable **ink limit** (300 % coated, 260–280 % uncoated, 240 %
-  newsprint; areas above it turn red), and the ink percentages under the mouse.
+- **◧ Output** (viewer, **I**): every ink a file prints with, one plate each, and the ink amounts
+  under the mouse.
+  - **Where the inks come from:** the C, M, Y, K of CMYK pictures; **spot colour channels** of
+    Photoshop files (PSD / PSB, also multichannel) and of Photoshop's TIFFs, with their colour and
+    solidity; and for **PDF, Illustrator, EPS and PostScript** files Ghostscript's separations (when
+    you installed it, below) - every spot colour on the page, with **overprint** as it prints.
+  - **Print:** the inks mixed in print order on the paper or a **garment** (white, black, heather
+    grey, navy, red, kraft or any colour). Each ink can be hidden, recoloured, made opaque or
+    transparent and moved earlier or later - for **screen printing**: a white printed first, opaque
+    plastisol over a dark shirt, a **white underbase** made from the colours. Varnish and die lines
+    are plates but don't print in the preview.
+  - **Plates:** one ink, in its colour or **as film** (black = ink). **Total ink** with an
+    adjustable **ink limit** (300 % coated, 260–280 % uncoated, 240 % newsprint; above it turns
+    red). **Overprint** (PDF, AI, EPS, PS): renders the page again with every ink knocking out and
+    marks where overprinting changes what prints - a black that should overprint, a white set to
+    overprint by mistake. **Gamut** for proofed RGB pictures.
 - **Soft proofing for RGB pictures:** choose a CMYK profile of your printing condition in ⚙ Settings
   → Print (Kurator lists the profiles installed by Adobe apps, ECI/FOGRA or printer drivers, or give
-  a path). ◧ Inks then shows the *Proof* (how it prints), the plates as they'd be separated, total
-  ink, and **Gamut** (green: colours the press can't reach).
+  a path). ◧ Output then shows the plates as they'd be separated, total ink, and **Gamut** (green:
+  colours the press can't reach) - also for an RGB Photoshop file with spot channels.
+- **Ghostscript** (optional, AGPL, never bundled - install it from ghostscript.com or your package
+  manager): EPS and **PostScript** previews (the viewer pages through .ps files) and the separations
+  above. Kurator uses **10.08.0 or newer** - it fixed a sandbox escape in PostScript files
+  (CVE-2026-101258). An older one only if you allow it in ⚙ Settings → Print, for a Linux package
+  with the fixes backported. `KURATOR_GHOSTSCRIPT` names the program (`off`: never).
 - **▭ Boxes** draws the trim (green) and bleed (red) boxes over a PDF page in the viewer.
 - **PDF pages:** the viewer pages through multi-page PDFs and Illustrator files (`[` `]` or Page
   Up/Down, or type a page number). Zooming in renders the page again, so it stays sharp.
@@ -1384,6 +1403,10 @@ Blender-rendered previews for `.glb/.fbx/.obj`) will plug in the same way.
   OpenEXR library (C++, inside imagecodecs) in Kurator's process - a part only up to 1.5 GB of
   pixels, and deep files not at all. HDRIs reach Blender only by their catalog id, never as a path
   from the page.
+- **Ghostscript** (optional, yours) runs only at 10.08.0 or newer unless you allow an older one,
+  always with `-dSAFER` (no file access beyond the file and its output, no commands), as a separate
+  process in a new empty folder, with a time limit and (Linux, macOS) a memory limit, never through
+  a shell, and without `GS_OPTIONS` / `GS_LIB` from the environment.
 - **TIFF and Photoshop files** are only read, never written: by Pillow, Kurator's own reader for
   Photoshop's merged picture (row by row, with the sizes the header gives), and the optional
   tifffile / imagecodecs / psd-tools. OME-XML with a DTD or entities is refused; a big TIFF without a
@@ -1486,10 +1509,11 @@ cd desktop && npm ci && npm run tauri dev                            # the deskt
 23. ~~OpenEXR: every compression, multi-part files, render passes; an HDR view (exposure, false colour,
     values); HDRIs: facts, chrome and grey balls, look around, light in the 3D viewer and in
     Blender renders~~ ✅ 0.21
-24. **Next:** an *Inspect* panel for 3D (UV layout over the texture with overlaps and flipped islands,
-    texel density, scale and mesh checks); an output preview for print (overprint, separations,
-    spot colours, screen printing; PostScript through Ghostscript); SFX Workbench in a window of the
-    desktop app; LogLuv TIFF and FITS (astronomy) if asked for.
+24. ~~*Inspect* for 3D (UV layout over the texture, overlapping and mirrored UVs, texel density,
+    scale and mesh checks); an output preview for print (separations, spot colours, overprint,
+    screen printing; PostScript through Ghostscript)~~ ✅ 0.21
+25. **Next:** SFX Workbench in a window of the desktop app; LogLuv TIFF and FITS (astronomy) if
+    asked for.
 
 ## Cite Kurator
 

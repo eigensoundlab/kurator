@@ -4,7 +4,8 @@
   .pdf .ai    first page rendered with PDFium (pypdfium2, Apache-2.0/BSD) - modern .ai files are
               PDF-compatible; otherwise the embedded XMP preview is used. Without pypdfium2 (no build
               for an older macOS), a Mac's Quick Look makes the preview
-  .eps        DOS-EPS TIFF preview -> XMP preview -> Ghostscript (only if you installed it)
+  .eps        DOS-EPS TIFF preview -> XMP preview -> Ghostscript (only if you installed it, 10.08+)
+  .ps         PostScript: Ghostscript (only if you installed it, 10.08+); pages in the viewer
   .indd       InDesign: embedded XMP preview
 """
 
@@ -300,12 +301,34 @@ def load_eps(data: bytes, path: str, target: int | None) -> Loaded:
     if img is not None:
         meta["preview"] = "embedded"
         return Loaded(img, meta, {}, None)
-    from PIL import EpsImagePlugin
-    if EpsImagePlugin.has_ghostscript():  # only when the user installed Ghostscript (AGPL - not bundled)
-        img = Image.open(io.BytesIO(data))
-        img.load(scale=2)
-        return Loaded(img, meta, {}, img.size)
-    return _fallback(path, ".eps", meta, "install Ghostscript")
+    return _ghostscript(path, ".eps", meta, target)
+
+
+def _ghostscript(path: str, ext: str, meta: dict, target: int | None) -> Loaded:
+    """Ghostscript draws it - only when you installed it (AGPL, not bundled) and it is 10.08 or newer
+    (or allowed in Settings); see kurator/ghostscript.py."""
+    from .. import ghostscript as gs
+    if not gs.usable():
+        return _fallback(path, ext, meta, "install Ghostscript" if not gs.status()["found"] else "update Ghostscript")
+    try:
+        w, h = gs.page_size(path, ext)
+        side = max(64, min(2 * (target or 1600), 3200))
+        img = gs.render(path, ext, 0, side)
+    except gs.GhostscriptError as e:
+        meta["preview_note"] = str(e)[:200]
+        return _fallback(path, ext, meta, "Ghostscript could not read it")
+    if ext == ".ps":
+        meta["pages"] = gs.ps_pages(path)
+    meta["preview"] = "ghostscript"
+    return Loaded(img, meta, {}, (round(w * 96 / 72), round(h * 96 / 72)))
+
+
+def load_ps(data: bytes, path: str, target: int | None) -> Loaded:
+    meta = {"format": "PostScript", "vector": True}
+    if not data.lstrip()[:2] == b"%!" and data[:4] != b"\xc5\xd0\xd3\xc6":
+        meta["placeholder"] = True
+        return Loaded(placeholder(".ps", "not PostScript"), meta, {}, None)
+    return _ghostscript(path, ".ps", meta, target)
 
 
 def load_indd(data: bytes, path: str, target: int | None) -> Loaded:
@@ -330,5 +353,6 @@ register(Handler("image", (".svg",), load_svg, browser_viewable=True, group="vec
 register(Handler("image", (".svgz",), load_svg, group="vector"))
 register(Handler("image", (".ai",), load_ai, group="vector"))
 register(Handler("image", (".eps", ".epsf"), load_eps, group="vector"))
+register(Handler("image", (".ps",), load_ps, group="document"))
 register(Handler("image", (".pdf",), load_pdf, group="document"))
 register(Handler("image", (".indd",), load_indd, group="document"))

@@ -123,6 +123,20 @@ export async function openSettingsDialog(app) {
   }).catch(() => {});
   proofSel.onchange = () => { proofPath.value = proofSel.value; saveProof(proofSel.value); };
   proofPath.onchange = () => saveProof(proofPath.value.trim());
+  // Ghostscript (installed by you; never bundled): EPS / PostScript previews, separations and overprint
+  const gs = st.ghostscript || {};
+  const gsOld = el('input', { type: 'checkbox' });
+  gsOld.checked = !!gs.allow_old;
+  gsOld.onchange = async () => {
+    try {
+      await api.saveSettings({ gs_allow_old: gsOld.checked });
+      if (app.state) app.state.ghostscript = gsOld.checked;
+      app.toast(gsOld.checked ? 'Using the older Ghostscript; EPS and PostScript previews are made again' : 'The older Ghostscript is not used');
+    } catch (e) { app.toast(e.message); gsOld.checked = !gsOld.checked; }
+  };
+  const gsText = !gs.found ? `Not found. Install Ghostscript ${gs.minimum || '10.08.0'} or newer (ghostscript.com; on Linux your package manager) for EPS and PostScript previews and for separations and overprint of PDF, Illustrator, EPS and PostScript files.`
+    : gs.old ? `Ghostscript ${gs.version || '(unknown version)'} is older than ${gs.minimum}, which fixes a sandbox escape in PostScript files (CVE-2026-101258). Update it - or, if your system's package has the fixes backported (Linux distributions do this), allow it:`
+      : `Ghostscript ${gs.version} - ${gs.path}`;
   // Delete: the system trash (default) or Kurator's own trash folder
   const delMode = el('select', {}, el('option', { value: 'system', text: 'Recycle Bin / Trash of the system' }),
     el('option', { value: 'kurator', text: "Kurator's trash folder (on the same disk)" }));
@@ -260,8 +274,10 @@ export async function openSettingsDialog(app) {
       el('label', { class: 'chk' }, svgAll, 'SVG: show all objects, also those outside the page'),
       el('div', { class: 'p-hint small', text: 'Inkscape and Illustrator drawings often keep parts beside the page. With this on, previews and the viewer grow the page to take them in. Drawings whose page has no size always show everything.' }),
       el('h3', { text: 'Print' }),
-      el('div', { class: 'p-hint small', text: 'A CMYK profile of your printing condition (e.g. Coated FOGRA39, GRACoL, PSO Uncoated) lets the viewer show RGB pictures as they would print: ◧ Inks shows the C, M, Y, K plates, total ink and colours out of gamut. CMYK pictures always have it, with their own profile. Profiles installed by Adobe apps, ECI or printer drivers are listed.' }),
+      el('div', { class: 'p-hint small', text: 'A CMYK profile of your printing condition (e.g. Coated FOGRA39, GRACoL, PSO Uncoated) lets the viewer show RGB pictures as they would print: ◧ Output shows the C, M, Y, K plates, total ink and colours out of gamut. CMYK pictures always have it, with their own profile. Profiles installed by Adobe apps, ECI or printer drivers are listed.' }),
       el('div', { class: 'row' }, proofSel), proofPath,
+      el('div', { class: 'p-hint small', text: 'Ghostscript: ' + gsText }),
+      gs.found && gs.old ? el('label', { class: 'chk' }, gsOld, `Use Ghostscript ${gs.version || ''} anyway`) : null,
       el('h3', { text: 'About this installation' }),
       el('table', { class: 'kv' },
         el('tr', {}, el('th', { text: 'Version' }), el('td', { text: app.state?.version || '' })),

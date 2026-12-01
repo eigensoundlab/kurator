@@ -5,10 +5,13 @@ import { openBlendReport, summary as blendSummary } from './blenddlg.js';
 import { HdrView } from './hdrview.js';
 import { Lit2D } from './lit2d.js';
 import { MeshView } from './meshview.js';
-import { BoxOverlay, InkView } from './printview.js';
+import { BoxOverlay, OutputView } from './printview.js';
 import { openRegionDialog } from './regiondlg.js';
 import { WaveView } from './waveview.js';
 import { AUDIO, digitKey, el, extOf, fmtBytes, fmtDate, fmtNum, MESHES, prefs, VIDEO, VIEWABLE } from './util.js';
+
+const GS_EXTS = new Set(['pdf', 'ai', 'eps', 'epsf', 'ps']);              // separations through Ghostscript
+const PROBE = new Set([...GS_EXTS, 'psd', 'psb', 'tif', 'tiff']);         // may have spot colours
 
 export const BGS = ['dark', 'gray', 'light', 'checker'];
 
@@ -23,7 +26,7 @@ export class Viewer {
     this.selBadge = el('button', { class: 'v-sel', title: 'Toggle selection (X)', onclick: () => this.toggleSel() });
     this.zoomLbl = el('div', { class: 'v-zoom' });
     this.bar = el('div', { class: 'v-bar' }, this.selBadge, this.title, this.tagsEl, this.info, this.zoomLbl,
-      this.inkBtn = el('button', { class: 'v-btn v-inkbtn', title: 'Inks: C, M, Y, K plates, total ink, gamut (I)', text: '◧ Inks', onclick: () => this.toggleInks() }),
+      this.inkBtn = el('button', { class: 'v-btn v-inkbtn', title: 'Output: the inks it prints with - plates, spot colours, overprint, total ink, screen printing (I)', text: '◧ Output', onclick: () => this.toggleInks() }),
       this.boxBtn = el('button', { class: 'v-btn v-boxbtn', title: 'Trim and bleed boxes of the PDF page', text: '▭ Boxes', onclick: () => this.toggleBoxes() }),
       this.litBtn = el('button', { class: 'v-btn v-litbtn', title: 'Lit preview with the companion maps (L)', text: '☀ Lit', onclick: () => this.toggleLit() }),
       this.hdrBtn = el('button', { class: 'v-btn v-hdrbtn', title: 'HDR view: exposure, values under the mouse, false colour, panoramas (E)', text: '☼ HDR', onclick: () => this.toggleHdr() }),
@@ -162,18 +165,30 @@ export class Viewer {
     if (prefs.get('viewer.lit', false)) this.setLit(true, true);
   }
 
-  /** Print views: inks for CMYK pictures (or any picture with a proofing profile), boxes for PDFs. */
+  /** Print views: Output (the inks: CMYK pictures, spot colour channels, Ghostscript's separations of
+   * PDF / AI / EPS / PS, any picture with a proofing profile), boxes for PDFs. */
   async findPrint(id) {
     this.root.classList.remove('has-inks', 'has-boxes');
     this.printFor = id;
+    this.outputWhy = null;
     if (id == null) { this.setInks(false); this.setBoxes(null); return; }
     let d = this.app.panel.detail?.id === id ? this.app.panel.detail : null;
     if (!d) { try { d = await api.item(id); } catch { return; } }
     if (!this.isOpen || this.printFor !== id) return;
     const m = d.meta || {};
     const cmyk = m.mode === 'CMYK' || m.colour?.mode === 'CMYK';
+    const ext = extOf(d.name);
     this.inksOk = d.kind === 'image' && (cmyk || !!this.app.state?.proof_profile);
-    this.root.classList.toggle('has-inks', this.inksOk);
+    if (d.kind === 'image' && PROBE.has(ext)) {           // spot colours or Ghostscript: ask the server (no pixels read)
+      try {
+        const pr = await (await fetch(`/api/items/${id}/output/probe`)).json();
+        if (!this.isOpen || this.printFor !== id) return;
+        this.inksOk = !!pr.ok;
+        this.outputWhy = pr.ok ? null : pr.why;
+        this.outputShow = pr.ok || GS_EXTS.has(ext);      // PDFs and EPS: the button says what Ghostscript would add
+      } catch { /* keep the guess */ }
+    } else this.outputShow = this.inksOk;
+    this.root.classList.toggle('has-inks', !!this.outputShow);
     const rel = m.print?.boxes_rel;
     const boxes = rel && (rel.trim || rel.bleed) ? rel : null;
     this.root.classList.toggle('has-boxes', !!boxes);
@@ -222,6 +237,7 @@ export class Viewer {
     this.fitView();
     this.paintPage();
     if (this.hdrOn && this.hdrFor === p.id) this.setHdr(true, true);   // the HDR view follows the EXR pass
+    if (this.inksOn && this.inksOk) this.setInks(true);                  // the Output view follows the PDF page
     this.info.textContent = this.info.textContent.replace(/^([^·]+· )(\d+×\d+ · )?/, `$1${this.w}×${this.h} · `);
     fetch(`/api/items/${p.id}/page/${n}/info`).then((r) => r.json()).then((pi) => {
       if (!this.isOpen || this.pdf !== p || this.page !== n) return;
@@ -288,14 +304,17 @@ export class Viewer {
   }
 
   toggleInks() {
-    if (!this.inksOk) { this.app.toast('Inks: for CMYK pictures, or choose a CMYK proofing profile in ⚙ Settings'); return; }
+    if (!this.inksOk) { this.app.toast(`Output: ${this.outputWhy || 'for CMYK pictures and files with spot colours, or choose a CMYK proofing profile in ⚙ Settings'}`, 6000); return; }
     this.setInks(!this.inksOn);
   }
+
+  /** The page the Output view shows: PDF, Illustrator and PostScript pages; the whole picture otherwise. */
+  outputPage() { return this.pdf && GS_EXTS.has(extOf(this.items.n[this.i])) ? this.page : 0; }
 
   setInks(on, keep = false) {
     if (on && this.hdrOn) this.setHdr(false);
     if (on && !this.ink) {
-      this.ink = new InkView(this.stage, this);
+      this.ink = new OutputView(this.stage, this);
       this.inkBox = this.ink.controls();
       this.root.append(this.inkBox);
     }
@@ -306,11 +325,11 @@ export class Viewer {
     if (!this.ink) return;
     this.ink.on = !!on;
     if (!on) return;
-    const id = this.items.ids[this.i];
-    if (this.ink.id !== id) {
+    const id = this.items.ids[this.i], page = this.outputPage();
+    if (this.ink.id !== id || this.ink.page !== page) {
       this.ink.clear();
       this.ink.onChange();
-      this.ink.load(id).then(() => this.apply()).catch((e) => { this.app.toast(`Inks: ${e.message}`, 5000); this.setInks(false); });
+      this.ink.load(id, page).then(() => this.apply()).catch((e) => { this.app.toast(`Output: ${e.message}`, 6000); this.setInks(false); });
     }
     this.apply();
   }
