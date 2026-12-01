@@ -57,7 +57,12 @@ def find() -> str | None:
     else:
         cands += ["/opt/homebrew/bin/gs", "/usr/local/bin/gs", "/opt/local/bin/gs", "/usr/bin/gs"]
     cands = [c for c in cands if os.path.isfile(c)]
-    return max(cands, key=lambda p: _parse(re.search(r"gs(\d+\.\d+(?:\.\d+)?)", p).group(1)) if re.search(r"gs(\d+\.\d+(?:\.\d+)?)", p) else (0,)) if cands else None
+
+    def folder_version(p: str) -> tuple:                   # C:\Program Files\gs\gs10.08.0\bin: the newest
+        m = re.search(r"gs(\d+\.\d+(?:\.\d+)?)", p)
+        return _parse(m.group(1)) if m else (0, 0, 0)
+
+    return max(cands, key=folder_version) if cands else None
 
 
 def _parse(text: str) -> tuple:

@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import struct
 import sys
 import time
@@ -326,9 +325,10 @@ def test_output_endpoints_and_postscript(fake_gs, tmp_path):
 
 # ------------------------------------------------------------------ the real thing, when installed
 def test_real_ghostscript_separations(tmp_path, monkeypatch):
-    exe = shutil.which("gs") or shutil.which("gswin64c")
+    monkeypatch.delenv("KURATOR_GHOSTSCRIPT", raising=False)
+    exe = ghostscript.find()                                      # as Kurator finds it: PATH, then Program Files\gs
     if not exe:
-        pytest.skip("Ghostscript not installed")
+        pytest.skip("Ghostscript not found (not on the PATH, not in Program Files\\gs)")
     monkeypatch.setenv("KURATOR_GHOSTSCRIPT", exe)
     monkeypatch.setenv("KURATOR_GHOSTSCRIPT_ALLOW_OLD", "1")       # a test machine's distribution package
     p = tmp_path / "spot.pdf"
