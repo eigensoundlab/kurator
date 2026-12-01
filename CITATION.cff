@@ -1,0 +1,26 @@
+cff-version: 1.2.0
+message: "If you use Kurator in your work, please cite it as below. Each release has its own DOI on Zenodo."
+type: software
+title: "Kurator"
+abstract: >-
+  Kurator is a local, open-source asset manager for artists, game developers and researchers. It indexes
+  folders of pictures, sounds, 3D models, video and documents without modifying them, keeps each file's
+  original date with its source, and offers tagging, safe file operations with undo, verified backups,
+  catalog exports with SHA-256 checksums, sound analysis and optional local AI search.
+authors:
+  - family-names: "Sandner"
+    given-names: "Daniel"
+    orcid: "https://orcid.org/0000-0002-1041-814X"
+repository-code: "https://github.com/eigensoundlab/kurator"
+url: "https://github.com/eigensoundlab/kurator"
+license: Apache-2.0
+version: "0.19.1"
+date-released: "2026-11-10"
+keywords:
+  - asset management
+  - digital asset management
+  - research data management
+  - metadata
+  - sound analysis
+  - game development
+  - provenance

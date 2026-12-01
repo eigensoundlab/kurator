@@ -1364,6 +1364,13 @@ cd desktop && npm ci && npm run tauri dev                            # the deskt
     texel density, scale and mesh checks), HDRI environments in the 3D viewer, SFX Workbench in a
     window of the desktop app.
 
+## Cite Kurator
+
+If Kurator helps your research, please cite it: GitHub's *Cite this repository* (right sidebar) gives
+APA and BibTeX from [`CITATION.cff`](CITATION.cff), and every release has its own DOI on Zenodo
+(metadata in [`.zenodo.json`](.zenodo.json)). Playhead analysis is described in
+[doi:10.5281/zenodo.24008128](https://doi.org/10.5281/zenodo.24008128).
+
 ## License
 
 Copyright 2026 Daniel Sandner. Licensed under the [Apache License, Version 2.0](LICENSE); see also
