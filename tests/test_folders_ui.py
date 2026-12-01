@@ -46,3 +46,45 @@ def test_drive_names_do_not_wait_forever():
     fileops._drive_cache.clear()
     fileops.drive_names(os.listdrives() if hasattr(os, "listdrives") else ["C:\\"], timeout=1.5)
     assert time.time() - t < 3
+
+
+def test_a_disc_put_in_shows_up(monkeypatch):
+    """The Windows calls, played by a stand-in: an empty CD drive is left out and re-checked after a
+    few seconds; names are remembered for a minute."""
+    import ctypes
+    discs = {"E:\\": None}
+    calls = []
+
+    class K32:
+        def SetThreadErrorMode(self, mode, old):
+            return 0
+
+        def GetDriveTypeW(self, p):
+            return 5 if p.value.startswith("E") else 3
+
+        def GetVolumeInformationW(self, p, buf, n, *rest):
+            calls.append(p.value)
+            label = discs.get(p.value, "Work") if p.value.startswith("E") else ""
+            if label is None:
+                return 0
+            buf.value = label
+            return 1
+
+    class WinDLL:
+        kernel32 = K32()
+        mpr = None
+
+    monkeypatch.setattr(ctypes, "windll", WinDLL(), raising=False)
+    clock = [1000.0]
+    monkeypatch.setattr(fileops.time, "time", lambda: clock[0])
+    fileops._drive_cache.clear()
+    drives = ["C:\\", "E:\\"]
+    assert fileops.named_drives(drives, fileops.drive_names(drives)) == [{"name": "Local disk (C:)", "path": "C:\\"}]
+    discs["E:\\"] = "HOLIDAY_2026"                            # a disc goes in
+    clock[0] += 1
+    assert len(fileops.named_drives(drives, fileops.drive_names(drives))) == 1     # a second later: still remembered empty
+    clock[0] += 4
+    calls.clear()
+    got = fileops.named_drives(drives, fileops.drive_names(drives))
+    assert got[1] == {"name": "HOLIDAY_2026 (E:)", "path": "E:\\"} and calls == ["E:\\"]       # C: from memory
+    fileops._drive_cache.clear()

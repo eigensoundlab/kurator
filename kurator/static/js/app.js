@@ -244,7 +244,13 @@ class App {
 
   /** Back to the window (it may have been hidden, and its timers slowed down): the state now. */
   installWakeUp() {
-    const wake = () => { if (document.visibilityState === 'visible') { this.refreshState().catch((e) => reportError('status', e)); this.poll(); } };
+    let placesAt = 0;
+    const wake = () => {
+      if (document.visibilityState !== 'visible') return;
+      this.refreshState().catch((e) => reportError('status', e));
+      this.poll();
+      if (performance.now() - placesAt > 5000) { placesAt = performance.now(); this.sidebar.loadPlaces(); }   // a disc or a USB drive put in meanwhile
+    };
     document.addEventListener('visibilitychange', wake);
     addEventListener('focus', wake);
   }

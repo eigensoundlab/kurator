@@ -683,14 +683,22 @@ def drive_label(kind: int, label: str, letter: str, remote: str = "") -> str:
     return f"{DRIVE_KINDS.get(kind, 'Drive')} ({letter})"
 
 
-def drive_names(drives: list[str], timeout: float = 1.5) -> dict[str, str]:
+def drive_names(drives: list[str], timeout: float = 1.5) -> dict[str, str | None]:
     """Windows: each drive's name (its label, or what kind of drive it is; None for a removable or
     CD/DVD drive with nothing in it). Asked in parallel, at most `timeout` seconds in all - a sleeping
-    network drive keeps its letter; remembered for a minute."""
-    key = tuple(drives)
-    hit = _drive_cache.get(key)
-    if hit and time.time() - hit[0] < 60:
-        return hit[1]
+    network drive keeps its letter. Names are remembered for a minute, an empty drive for a few
+    seconds (a disc put in shows up at once)."""
+    now = time.time()
+    out: dict = {}
+    ask = []
+    for d in drives:
+        hit = _drive_cache.get(d)
+        if hit and now - hit[0] < (60 if hit[1] is not None else 3):
+            out[d] = hit[1]
+        else:
+            ask.append(d)
+    if not ask:
+        return out
     import ctypes
     from concurrent.futures import ThreadPoolExecutor, wait
 
@@ -713,17 +721,16 @@ def drive_names(drives: list[str], timeout: float = 1.5) -> dict[str, str]:
                 remote = rb.value
         return drive_label(kind, label, letter, remote)
 
-    pool = ThreadPoolExecutor(max_workers=min(8, max(1, len(drives))))
-    futs = {pool.submit(one, d): d for d in drives}
+    pool = ThreadPoolExecutor(max_workers=min(8, len(ask)))
+    futs = {pool.submit(one, d): d for d in ask}
     done, _ = wait(futs, timeout=timeout)
     pool.shutdown(wait=False, cancel_futures=True)
-    out = {}
     for f in done:
         try:
             out[futs[f]] = f.result()
         except Exception:  # noqa: BLE001 - no name: the letter
-            pass
-    _drive_cache[key] = (time.time(), out)
+            continue
+        _drive_cache[futs[f]] = (now, out[futs[f]])
     return out
 
 
