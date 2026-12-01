@@ -6,7 +6,7 @@ A fast, local asset manager for artists and game developers - and for researcher
 scans and recordings. Browse thousands of sketches, renders, icons, textures and sounds, then tag,
 sort and move them comfortably. Every file keeps its **original date and metadata**.
 
-> Status: **v0.20 (alpha).** Browsing, tagging with groups (subjects, projects, status, source), safe
+> Status: **v0.21 (alpha).** Browsing, tagging with groups (subjects, projects, status, source), safe
 > moving, copying, renaming and deleting with undo, move rules, XMP sidecars, live folder updates,
 > backups to disks and to the cloud (Google Drive and others via rclone), vector/document/art-app
 > previews, sound files with a **waveform view, loudness, tempo and key**, 3D models (previews and a
@@ -69,7 +69,7 @@ packages are never touched.
   and Quick Look makes PDF previews (without page navigation).
 - **Update** does `git pull` (if you cloned the repository) and then the same upgrade + audit. Once
   the AI features are installed, updates keep them. **Kurator tells you when a newer version is
-  out** (*⬆ Kurator 0.20.0* in the status bar: what is new, how to update; the desktop app updates
+  out** (*⬆ Kurator 0.21.0* in the status bar: what is new, how to update; the desktop app updates
   with one button). It asks GitHub once a day - the only request it makes on its own; ⚙ Settings
   → *Updates* turns it off.
 - **`ai`** adds PyTorch and open_clip (2–3 GB). On Windows with an NVIDIA card, the script installs
@@ -1294,6 +1294,8 @@ kurator/
   projectdirs.py   engine projects and repositories: generated folders, sidecar rules
   unity.py         Unity .meta files: sprite import settings, sliced sprite sheets, undo
   printinfo.py     ICC conversion, CMYK inks, soft proofing, PDF print facts
+  output.py        the Output view: every ink as a plane (CMYK, spot channels, Ghostscript's separations), spot colours, print simulation
+  ghostscript.py   optional Ghostscript (10.08+): found, checked, run sandboxed - EPS / PostScript previews, separations
   pdfpages.py      PDF pages for the viewer (sizes, rendering at any size, page boxes)
   basisu.py        Basis Universal ETC1S + UASTC decoder (port of the official transcoder)
   fileinfo.py      source / author / licence per file, licence names and links, search terms
@@ -1318,7 +1320,7 @@ kurator/
     photoshop.py   PSD / PSB previews (psdfile.py)
     krita.py       .kra / .ora
     artapps.py     Procreate, Clip Studio, CorelDRAW (embedded previews)
-    vector.py      SVG (resvg), PDF/AI (pdfium), EPS, InDesign
+    vector.py      SVG (resvg), PDF/AI (pdfium), EPS and PostScript (Ghostscript), InDesign
     audio.py       sound: tags, BWF/iXML, levels, waveform (soundfile)
     model3d.py     3D: rendered previews, Blender thumbnails, embedded/Windows previews
     video.py       video: ffmpeg/ffprobe frames, hover strip, metadata; MP4 box reader
@@ -1328,6 +1330,7 @@ kurator/
     formats.py     readers: glTF/GLB, OBJ, FBX, STL, PLY, DAE, 3MF, 3DS, OFF, USDA, VOX
     render.py      numpy z-buffer rasteriser for thumbnails (textures sampled per pixel)
     pack.py        geometry, materials and maps for the 3D viewer
+    checks.py      Inspect: mesh checks, scale, UV islands / overlaps / mirrored, texel density, UV layout pictures
     meshopt.py     EXT_meshopt_compression decoder (pure Python/numpy)
     (handlers/ktx2.py: KTX2 textures; handlers/hdr.py: OpenEXR and Radiance HDR)
     native.py      Draco and binary USD decoders, run in a separate process (optional add-on)
@@ -1344,6 +1347,8 @@ kurator/
     js/psdui.js            Photoshop layers in the side panel, Export layers, Build the full picture
     js/exrui.js            EXR passes and the HDRI section of the side panel
     js/hdrview.js          the HDR view (WebGL 2): exposure, tone mapping, false colour, values, panoramas
+    js/inspectui.js        Inspect for 3D models in the side panel (checks, UV layout)
+    js/printview.js        the Output view: plates, print simulation, total ink, overprint, gamut; PDF boxes
     js/updatedlg.js        "a newer Kurator": what is new, Update now in the desktop app
     js/shell.js            what the desktop app adds: drops with paths, dragging out, native menus
     js/playhead.js         optional Playhead analysis: documents, worker queue, batches, grid strips
@@ -1525,7 +1530,7 @@ cd desktop && npm ci && npm run tauri dev                            # the deskt
 
 If Kurator helps your research, please cite it:
 
-> Sandner, D. (2026). *Kurator* (Version 0.20.0) [Computer software]. Zenodo.
+> Sandner, D. (2026). *Kurator* (Version 0.21.0) [Computer software]. Zenodo.
 > https://doi.org/10.5281/zenodo.24717200
 
 - [**doi:10.5281/zenodo.24717200**](https://doi.org/10.5281/zenodo.24717200) stands for all

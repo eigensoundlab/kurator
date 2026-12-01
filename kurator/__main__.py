@@ -58,6 +58,9 @@ def main(argv: list[str] | None = None) -> None:
     if db.get_setting("previews.pictures", 0) < 2:   # once: every EXR compression, passes, HDRI facts (0.21)
         db.remake_previews("ext IN ('.exr', '.hdr')")
         db.set_setting("previews.pictures", 2)
+    if db.get_setting("previews.pictures", 0) < 3:   # once: spot colour channels are not transparency, multichannel files (0.21)
+        db.remake_previews("ext IN ('.psd', '.psb')")
+        db.set_setting("previews.pictures", 3)
     os.environ["KURATOR_SVG_ALL"] = "1" if db.get_setting("svg_all", False) else "0"
     os.environ["KURATOR_GHOSTSCRIPT_ALLOW_OLD"] = "1" if db.get_setting("gs_allow_old", False) else "0"   # read in workers too
     from . import __version__

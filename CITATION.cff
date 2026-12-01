@@ -19,7 +19,7 @@ identifiers:
 repository-code: "https://github.com/eigensoundlab/kurator"
 url: "https://github.com/eigensoundlab/kurator"
 license: Apache-2.0
-version: "0.20.0"
+version: "0.21.0"
 date-released: "2026-12-01"
 keywords:
   - asset management

@@ -2,7 +2,7 @@
 
 Full release notes for each version are in [`docs/releases`](docs/releases).
 
-## Unreleased
+## 0.21.0 – Render passes and HDRIs, 3D Inspect, print output with spot colours and overprint
 - **OpenEXR: every compression, multi-part files and passes.** PIZ, PXR24, B44, B44A, DWAA, DWAB and
   multi-part files through the OpenEXR library in imagecodecs (Python 3.12+). Render passes, AOVs,
   layers and views are grouped and paged in the viewer (`[` `]`) and listed in the side panel: colour
@@ -35,7 +35,8 @@ Full release notes for each version are in [`docs/releases`](docs/releases).
 - **Folders:** right-click a folder → *Tag the files in it…* or *Part of a project* (live: later
   files join too), or drag the folder from the sidebar or the path bar onto a tag or a project.
 - **Drive names** in Browse and the folder picker: *S980Pro2Tb (G:)*, *Local disk (C:)*, network
-  shares.
+  shares. Empty CD/DVD and card-reader drives are left out, as in Explorer, and show up when a disc
+  or card goes in.
 - **Restart notice:** a Kurator whose files were updated while it kept running (update.bat, git
   pull) says *⟳ Restart Kurator for 0.x* in the status bar. In desktop app 0.19.0, which can't
   update Kurator itself, the update dialog explains the steps instead of offering *Update now*.
