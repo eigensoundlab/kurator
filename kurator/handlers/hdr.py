@@ -337,6 +337,12 @@ def load(data: bytes, path: str, target: int | None) -> Loaded:
 def _finish(rgb: np.ndarray, facts: dict) -> Loaded:
     """rgb: rows x cols x 3, or x 4 with alpha (kept: renders with transparency)."""
     size = facts.pop("size", None)
+    from .. import hdrdata
+    if size and hdrdata.is_panorama(tuple(size)):      # an HDRI: where its light comes from
+        try:
+            facts["hdri"] = hdrdata.hdri_facts(np.nan_to_num(rgb[..., :3], posinf=hdrdata.HALF_MAX))
+        except (ValueError, FloatingPointError):
+            pass
     alpha = rgb[..., 3] if rgb.shape[2] > 3 else None
     rgb = rgb[..., :3]
     lum = rgb.mean(axis=2)

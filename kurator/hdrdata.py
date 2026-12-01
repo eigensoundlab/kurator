@@ -64,8 +64,8 @@ def stats(rgb: np.ndarray, kind: str) -> dict:
     if kind in ("colour", "luminance"):
         lum = rgb[..., :3] @ LUMA
         pos = lum[lum > 0]
-        if pos.size:
-            lo, hi = np.percentile(pos, [0.1, 99.9])
+        if pos.size:                                     # brightest pixel (the sun counts) over the darkest 1 %
+            lo, hi = float(np.percentile(pos, 1)), float(pos.max())
             out["brightest"] = float(lum.max())
             out["key"] = float(np.exp(np.mean(np.log(pos + 1e-6))))
             out["stops"] = round(float(np.log2(max(hi, 1e-9) / max(lo, 1e-9))), 1)
@@ -124,7 +124,9 @@ def light(rgb: np.ndarray) -> dict:
     yy, xx = np.nonzero(spot)
     near = (np.abs(yy - y) < h / 8) & (np.minimum(np.abs(xx - x), w - np.abs(xx - x)) < w / 8)
     share = float(power[yy[near], xx[near]].sum() / total)
-    v = d[y, x]
+    wts = power[yy[near], xx[near]][:, None]                          # the middle of the spot, weighted by its light
+    v = (d[yy[near], xx[near]] * wts).sum(axis=0)
+    v = v / (np.linalg.norm(v) or 1.0)
     return {"elevation": round(math.degrees(math.asin(float(np.clip(v[1], -1, 1)))), 1),
             "azimuth": round(math.degrees(math.atan2(float(v[0]), float(-v[2]))), 1),
             "peak": round(peak, 2), "share": round(share, 3), "pixel": [int(x), int(y)]}
@@ -141,3 +143,72 @@ def pack(path: str, page: int, size: int) -> bytes:
     raw += b" " * (-len(raw) % 4)
     body = np.clip(rgb[..., :3], -HALF_MAX, HALF_MAX).astype("<f2").tobytes()
     return b"KHDR" + len(raw).to_bytes(4, "little") + raw + body
+
+
+# ------------------------------------------------------------------ chrome and grey balls
+def _sample(pano: np.ndarray, d: np.ndarray) -> np.ndarray:
+    """Radiance of an equirectangular panorama in directions d (... x 3), bilinear."""
+    h, w = pano.shape[:2]
+    u = (np.arctan2(d[..., 0], -d[..., 2]) / (2 * np.pi) + 0.5) * w - 0.5
+    v = (0.5 - np.arcsin(np.clip(d[..., 1], -1, 1)) / np.pi) * h - 0.5
+    x0, y0 = np.floor(u).astype(int), np.clip(np.floor(v).astype(int), 0, h - 1)
+    fx, fy = (u - x0)[..., None], np.clip(v - y0, 0, 1)[..., None]
+    x1, y1 = (x0 + 1) % w, np.clip(y0 + 1, 0, h - 1)
+    x0 %= w
+    return ((pano[y0, x0] * (1 - fx) + pano[y0, x1] * fx) * (1 - fy) + (pano[y1, x0] * (1 - fx) + pano[y1, x1] * fx) * fy)
+
+
+def irradiance(sh: np.ndarray, n: np.ndarray) -> np.ndarray:
+    """Irradiance from nine SH coefficients for normals n (... x 3)."""
+    x, y, z = n[..., 0], n[..., 1], n[..., 2]
+    a = [np.pi, 2 * np.pi / 3, 2 * np.pi / 3, 2 * np.pi / 3, np.pi / 4, np.pi / 4, np.pi / 4, np.pi / 4, np.pi / 4]
+    basis = [np.full_like(x, 0.282095), 0.488603 * y, 0.488603 * z, 0.488603 * x, 1.092548 * x * y, 1.092548 * y * z,
+             0.315392 * (3 * z * z - 1), 1.092548 * x * z, 0.546274 * (x * x - y * y)]
+    return np.maximum(sum(a[k] * basis[k][..., None] * sh[k] for k in range(9)), 0)
+
+
+def _aces(v: np.ndarray) -> np.ndarray:
+    v = np.maximum(v * 0.6, 0)
+    v = np.clip((v * (2.51 * v + 0.03)) / (v * (2.43 * v + 0.59) + 0.14), 0, 1)
+    return np.where(v <= 0.0031308, 12.92 * v, 1.055 * np.power(v, 1 / 2.4) - 0.055)
+
+
+def balls(pano: np.ndarray, size: int = 200, yaw: float = 0.0) -> "Image.Image":
+    """A chrome ball and an 18 % grey ball lit by the panorama, side by side (RGBA), seen from the
+    panorama's centre (turned by `yaw` degrees). The chrome ball shows every direction at once; the
+    grey ball shows how soft and from where the light falls."""
+    from PIL import Image
+    s = size
+    yy, xx = np.mgrid[0:s, 0:s].astype(np.float32)
+    nx, ny = (xx + 0.5) / s * 2 - 1, 1 - (yy + 0.5) / s * 2
+    r2 = nx * nx + ny * ny
+    inside = r2 < 1
+    nz = np.sqrt(np.clip(1 - r2, 0, 1))
+    n = np.dstack([nx, ny, nz])                                  # view space: the camera looks along -z
+    c, sn = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+    turn = lambda d: np.dstack([d[..., 0] * c - d[..., 2] * sn, d[..., 1], d[..., 0] * sn + d[..., 2] * c])  # noqa: E731
+    refl = np.dstack([2 * nz * nx, 2 * nz * ny, 2 * nz * nz - 1])
+    pano = pano[..., :3].astype(np.float32)
+    lum = pano @ LUMA
+    key = float(np.exp(np.mean(np.log(lum[lum > 0] + 1e-6)))) if (lum > 0).any() else 1.0
+    chrome = _aces(_sample(pano, turn(refl)) * (0.18 / key))
+    grey = irradiance(sh9(_pool(pano, 256)), turn(n)) * (0.18 / np.pi)
+    lit = grey[inside] @ LUMA
+    gk = 0.6 / float(np.percentile(lit, 95)) if lit.size and np.percentile(lit, 95) > 0 else 1.0
+    grey = _aces(grey * gk)
+    out = np.zeros((s, 2 * s + s // 8, 4), np.uint8)
+    alpha = np.clip((1 - np.sqrt(r2)) * s / 2, 0, 1)               # a soft, anti-aliased rim
+    for x0, img in ((0, chrome), (s + s // 8, grey)):
+        out[:, x0:x0 + s, :3] = (np.clip(img, 0, 1) * 255 + 0.5).astype(np.uint8)
+        out[:, x0:x0 + s, 3] = (alpha * 255).astype(np.uint8)
+    return Image.fromarray(out, "RGBA")
+
+
+def hdri_facts(rgb: np.ndarray) -> dict:
+    """For the catalog: the brightest light and the dynamic range of a panorama."""
+    st = stats(rgb, "colour")
+    out = {"stops": st.get("stops")}
+    sun = light(rgb)
+    if sun:
+        out["sun"] = sun
+    return out

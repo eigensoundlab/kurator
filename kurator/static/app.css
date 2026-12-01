@@ -619,6 +619,7 @@ body.dragging-items, body.dragging-items * { cursor: copy !important; }
 .viewer.has-hdr .v-hdrbtn { display: inline-block; }
 .v-hdrbtn.on { background: var(--accent2); color: #fff; }
 .hdr-legend { margin: 4px 0 6px; }
+.hdri-balls { display: block; width: 100%; max-width: 330px; margin: 4px 0 6px; }
 .hdr-ramp { height: 10px; border-radius: 3px; background: linear-gradient(90deg, #000 0%, #26005a 2%, #0040ff 18%, #00ccE6 34%, #808080 50%, #33d933 66%, #ffd900 82%, #ff2619 98%, #fff 100%); }
 .hdr-ticks { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); }
 .ink-readout { margin-top: 8px; font-variant-numeric: tabular-nums; font-size: 12px; min-height: 16px; color: var(--fg); }

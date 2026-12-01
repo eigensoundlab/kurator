@@ -144,6 +144,10 @@ export class HdrView {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, this.viewer.pixel ? gl.NEAREST : gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, head.panorama ? gl.REPEAT : gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    if (this.viewer.wantPano) {                 // "Look around" in the side panel
+      this.viewer.wantPano = false;
+      if (head.panorama) { this.pano = true; this.viewer.root.classList.add('hdr-pano'); }
+    }
     this.size();
     this.render();
     this.onChange();

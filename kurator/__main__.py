@@ -55,7 +55,9 @@ def main(argv: list[str] | None = None) -> None:
         db.set_setting("previews.models", 3)
     if db.get_setting("previews.pictures", 0) < 1:   # once: TIFF pages / contrast / facts, Photoshop's own reader, 16-bit greys (0.20)
         db.remake_previews("ext IN ('.tif', '.tiff', '.psd') OR (kind = 'image' AND json_extract(meta, '$.bits') IN (16, 32))")
-        db.set_setting("previews.pictures", 1)
+    if db.get_setting("previews.pictures", 0) < 2:   # once: every EXR compression, passes, HDRI facts (0.21)
+        db.remake_previews("ext IN ('.exr', '.hdr')")
+        db.set_setting("previews.pictures", 2)
     os.environ["KURATOR_SVG_ALL"] = "1" if db.get_setting("svg_all", False) else "0"
     from . import __version__
     if db.get_setting("errors.retried", "") != __version__:   # a new version may read files the old one couldn't

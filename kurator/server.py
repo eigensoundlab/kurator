@@ -1079,6 +1079,25 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
             raise HTTPException(404 if "no such" in str(e) else 415, str(e)) from None
         return Response(body, media_type="application/octet-stream", headers={"Cache-Control": "private, no-cache"})
 
+    @app.get("/api/items/{item_id}/balls")
+    def item_balls(item_id: int, s: int = Query(200, ge=32, le=1024), yaw: float = Query(0, ge=-360, le=360)):
+        """A chrome and a grey ball lit by an HDRI (a 2:1 panorama), as PNG."""
+        from . import hdrdata
+        row = db.cat.execute("SELECT path FROM files WHERE id = ?", (item_id,)).fetchone()
+        if not row or os.path.splitext(row[0])[1].lower() not in (".exr", ".hdr"):
+            raise HTTPException(404)
+        try:
+            rgb, full, info = hdrdata.floats(row[0], 0, 1024)
+        except (hdrdata.HdrDataError, OSError) as e:
+            raise HTTPException(415, str(e)) from None
+        if info["kind"] != "colour" or not hdrdata.is_panorama(full):
+            raise HTTPException(415, "not a 2:1 panorama")
+        buf = io.BytesIO()
+        hdrdata.balls(rgb, s, yaw).save(buf, "PNG")
+        st = os.stat(row[0])
+        return Response(buf.getvalue(), media_type="image/png",
+                        headers={"Cache-Control": "private, max-age=600", "ETag": f'"{st.st_mtime_ns}-{s}-{yaw}"'})
+
     # -- Photoshop layers (psdfile.py) -----------------------------------------------
     def _psd_path(item_id: int) -> str:
         row = db.cat.execute("SELECT path FROM files WHERE id = ?", (item_id,)).fetchone()
