@@ -171,7 +171,7 @@ Nothing ticked means all types. The choice is remembered.
 | Documents | **pdf** (first page; the viewer pages through all of them, pdfium), **ps** (PostScript: Ghostscript 10.08+ if installed; pages in the viewer), **indd** (XMP thumbnail), afpub, sla | first page / embedded |
 | Game textures | tga, dds, blp, **ktx2**, **exr**, **hdr** | full; KTX2: uncompressed, BC1–7, **Basis Universal ETC1S and UASTC** (Kurator's own decoder), ETC2/EAC and ASTC (3D add-on), Zstd/zlib supercompression, newer Basis formats through the `basisu` tool if installed; OpenEXR (every compression, multi-part, passes; [below](#hdr-pictures-openexr-passes-and-hdris)) and Radiance HDR tone-mapped |
 | Video | **mp4 m4v mov webm ogv** (play in Kurator), mkv avi wmv flv mpg mpeg m2ts mts ts 3gp mxf vob | a frame + hover scrubbing (needs ffmpeg) |
-| 3D models | **glb gltf obj fbx stl ply dae 3mf 3ds off usda usdz vox**, **usd usdc** (3D add-on), **blend** (also .blend1), ma mb max c4d ztl zpr abc 3dm skp lwo hip spp sbs sbsar | rendered by Kurator / Blender's saved thumbnail / embedded (3MF, SketchUp) / Windows |
+| 3D models | **glb gltf obj fbx stl ply dae 3mf 3ds off usda usdz vox**, **usd usdc** (3D add-on), **blend** (also .blend1), ma mb max c4d ztl zpr abc 3dm skp lwo hip spp sbs sbsar | rendered by Kurator / Blender's saved thumbnail / embedded (3MF, SketchUp, Cinema 4D R20+) / Windows |
 | Audio | wav, mp3, ogg, oga, opus, flac, m4a, aac, aif/aiff/aifc, caf, w64, rf64, wma | waveform |
 
 - **Licences:** everything is permissively licensed (pdfium BSD/Apache, resvg MIT, libheif via
@@ -405,8 +405,10 @@ group of the type filter.
 - **Blender** files show the thumbnail Blender saved with the file (Blender 2.5 to 5.x, also
   compressed files and `.blend1` backups), plus the number of objects, meshes and materials.
 - **3MF** files from slicers and CAD keep their own thumbnail; **SketchUp** files their embedded
-  preview. Maya, 3ds Max, Cinema 4D, ZBrush, Alembic, Rhino and Substance files show the thumbnail
-  Windows has for them (when the application is installed), or a card.
+  preview. **Cinema 4D** files (R20 and later) show the viewport preview C4D saves in the file, on
+  every system and without Cinema 4D installed; files saved without one, and older files, keep a
+  card. Maya, 3ds Max, ZBrush, Alembic, Rhino and Substance files show the thumbnail Windows has
+  for them (when the application is installed), or a card.
 - **3D viewer:** Enter or double-click opens a live view: drag to turn, right-drag (or Shift+drag) to
   move, wheel to zoom, 0 or double-click to reset. ← → go to the next file as usual. A progress
   bar shows while a big model loads; **← Back** (top left) or Esc returns to the grid.

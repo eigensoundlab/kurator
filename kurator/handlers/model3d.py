@@ -6,6 +6,7 @@
 * 3MF files from slicers carry a thumbnail; it is preferred over our own render.
 * Formats nobody can read without the application (Maya, 3ds Max, Cinema 4D, ZBrush, Alembic,
   Rhino, SketchUp...) get the Windows thumbnail or an embedded image if there is one, else a card.
+  Cinema 4D (R20+) and SketchUp files carry their own preview, so they show one on every system.
 """
 
 from __future__ import annotations
@@ -259,6 +260,32 @@ def _embedded_png(data: bytes, limit: int = 64 * 1024 * 1024) -> Image.Image | N
     return best
 
 
+_C4D_MAGIC = b"QC4DC4D6"
+_C4D_JPEG = b"\xff\xd8\xff"
+
+
+def _c4d_preview(data: bytes) -> Image.Image | None:
+    """The viewport snapshot Cinema 4D saves in the file header (R20 and later, "QC4D" files).
+
+    It sits right after the header as a bitmap entry: type byte 0x81, a big-endian length, then a
+    JPEG (offset 45 in every file seen). Only that first entry is taken: later JPEGs in the file are
+    material swatches, and older "XC4D" files keep no scene preview at all."""
+    if not data.startswith(_C4D_MAGIC):
+        return None
+    pos = data.find(_C4D_JPEG, 0, 256)
+    if pos < 5 or data[pos - 5] != 0x81:
+        return None
+    size = struct.unpack(">I", data[pos - 4:pos])[0]
+    if size < 64 or pos + size > len(data):
+        return None
+    try:
+        img = Image.open(io.BytesIO(data[pos:pos + size]))
+        img.load()
+        return img.convert("RGB")
+    except Exception:
+        return None
+
+
 def load_other(data: bytes, path: str, target: int | None) -> Loaded:
     ext = os.path.splitext(path)[1].lower()
     meta: dict = {"format": _fmt(ext), "model": {}}
@@ -267,6 +294,10 @@ def load_other(data: bytes, path: str, target: int | None) -> Loaded:
         meta["preview"] = "windows"
     elif ext == ".skp":
         img = _embedded_png(data)
+        if img is not None:
+            meta["preview"] = "embedded"
+    elif ext == ".c4d":
+        img = _c4d_preview(data)
         if img is not None:
             meta["preview"] = "embedded"
     if img is None:

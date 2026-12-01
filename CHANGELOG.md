@@ -2,6 +2,11 @@
 
 Full release notes for each version are in [`docs/releases`](docs/releases).
 
+## Unreleased
+- **Cinema 4D previews on every system:** .c4d files saved by R20 or later show the viewport
+  preview stored in the file, also on macOS and Linux and without Cinema 4D installed (before,
+  only the Windows thumbnail). Material swatches inside the file are never taken for the preview.
+
 ## 0.21.0 – Render passes and HDRIs, 3D Inspect, print output with spot colours and overprint
 - **OpenEXR: every compression, multi-part files and passes.** PIZ, PXR24, B44, B44A, DWAA, DWAB and
   multi-part files through the OpenEXR library in imagecodecs (Python 3.12+). Render passes, AOVs,
