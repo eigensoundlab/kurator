@@ -14,7 +14,10 @@
 from __future__ import annotations
 
 import io
+import os
 import struct
+import threading
+from collections import OrderedDict
 
 import numpy as np
 from PIL import Image
@@ -174,6 +177,55 @@ def channels(data: bytes, part: dict, names: list[str], target: int | None) -> d
     return {n: _stride(a[..., idx[n]], target).astype(np.float32) for n in names}
 
 
+# ------------------------------------------------------------------ the viewer's files, decoded once
+_files: OrderedDict = OrderedDict()       # (path, size, mtime) -> (parts, passes)
+_decoded: OrderedDict = OrderedDict()     # (path, size, mtime, part, target) -> {channel: array}
+_lock = threading.Lock()
+KEEP_BYTES = 400_000_000
+
+
+def _key(path: str) -> tuple:
+    st = os.stat(path)
+    return (path, st.st_size, st.st_mtime_ns)
+
+
+def _read(path: str) -> bytes:
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def _file(path: str) -> tuple[list[dict], list[dict]]:
+    k = _key(path)
+    with _lock:
+        if k in _files:
+            _files.move_to_end(k)
+            return _files[k]
+    data = _read(path)
+    got = (parts(data), passes(data))
+    with _lock:
+        _files[k] = got
+        while len(_files) > 8:
+            _files.popitem(last=False)
+    return got
+
+
+def _channels(path: str, part: dict, target: int | None) -> dict[str, np.ndarray]:
+    """Every channel of a part, decoded once for paging through the passes."""
+    k = _key(path) + (part["index"], target)
+    with _lock:
+        if k in _decoded:
+            _decoded.move_to_end(k)
+            return _decoded[k]
+    got = channels(_read(path), part, part["channels"], target)
+    size = sum(a.nbytes for a in got.values())
+    if size <= KEEP_BYTES:
+        with _lock:
+            _decoded[k] = got
+            while len(_decoded) > 1 and sum(a.nbytes for d in _decoded.values() for a in d.values()) > KEEP_BYTES:
+                _decoded.popitem(last=False)
+    return got
+
+
 # ------------------------------------------------------------------ showing a pass
 def _id_colours(a: np.ndarray) -> np.ndarray:
     """Cryptomatte IDs (float bits of a hash) as flat colours."""
@@ -207,6 +259,8 @@ def show(p: dict, arrays: dict[str, np.ndarray]) -> tuple[Image.Image, dict]:
     if kind == "alpha":
         return Image.fromarray((np.clip(np.nan_to_num(cs[0]), 0, 1) * 255 + 0.5).astype(np.uint8), "L"), {"shown": "0 – 1"}
     a = np.where(np.isfinite(cs[0]) & (np.abs(cs[0]) < 1e30), cs[0], np.nan)     # depth backgrounds are often 1e10 or inf
+    if kind == "depth" and 0.01 < np.count_nonzero(a) / max(a.size, 1) < 0.99:
+        a = np.where(a == 0, np.nan, a)                                           # ... or 0: left out of the range, black
     if kind == "luminance":
         return hdr.tonemap(np.dstack([cs[0]] * 3)).convert("L"), {"shown": "tone-mapped"}
     pic, how = tiff.display(a.astype(np.float32), "stretch")
@@ -241,27 +295,29 @@ def thumbnail(data: bytes, target: int | None) -> tuple[np.ndarray | None, Image
     return None, img, facts
 
 
+def _target(part: dict, size: int | None) -> int | None:
+    """Sizes rounded to the stride they give, so the viewer's requests share one decoded copy."""
+    if not size:
+        return None
+    w, h = part["size"]
+    step = max(1, max(w, h) // (2 * size))
+    return None if step == 1 else max(1, max(w, h) // (2 * step))
+
+
 def pages(path: str) -> dict:
-    with open(path, "rb") as f:
-        data = f.read()
-    try:
-        pl = passes(data)
-    except ExrError as e:
-        raise ExrError(str(e)) from None
+    pl = _file(path)[1]
     return {"count": len(pl), "pages": [list(p["size"]) for p in pl], "labels": [p["label"] for p in pl],
             "kinds": [p["kind"] for p in pl], "channels": [p["channels"] for p in pl], "what": "passes"}
 
 
 def render(path: str, index: int, size: int) -> bytes:
     size = max(16, min(8000, int(size)))
-    with open(path, "rb") as f:
-        data = f.read()
-    pl = passes(data)
+    ps, pl = _file(path)
     if not 0 <= index < len(pl):
         raise ExrError("no such pass")
     p = pl[index]
-    part = parts(data)[p["part"]]
-    img, _note = show(p, channels(data, part, p["channels"], size))
+    part = ps[p["part"]]
+    img, _note = show(p, _channels(path, part, _target(part, size)))
     if max(img.size) > size:
         img.thumbnail((size, size), Image.Resampling.LANCZOS)
     buf = io.BytesIO()
@@ -271,14 +327,12 @@ def render(path: str, index: int, size: int) -> bytes:
 
 def floats(path: str, index: int, size: int) -> tuple[np.ndarray, tuple[int, int], dict]:
     """A pass as float32 rows x cols x 3 (colour, or the channel in all three) for the HDR view."""
-    with open(path, "rb") as f:
-        data = f.read()
-    pl = passes(data)
+    ps, pl = _file(path)
     if not 0 <= index < len(pl):
         raise ExrError("no such pass")
     p = pl[index]
-    part = parts(data)[p["part"]]
-    arr = channels(data, part, p["channels"], size)
+    part = ps[p["part"]]
+    arr = _channels(path, part, _target(part, size))
     cs = [arr[c] for c in p["channels"]]
     if p["kind"] == "colour":
         rgb = np.dstack(cs[:3])

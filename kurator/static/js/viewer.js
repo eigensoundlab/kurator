@@ -2,6 +2,7 @@
 
 import { api, originalUrl, thumbUrl } from './api.js';
 import { openBlendReport, summary as blendSummary } from './blenddlg.js';
+import { HdrView } from './hdrview.js';
 import { Lit2D } from './lit2d.js';
 import { MeshView } from './meshview.js';
 import { BoxOverlay, InkView } from './printview.js';
@@ -25,6 +26,7 @@ export class Viewer {
       this.inkBtn = el('button', { class: 'v-btn v-inkbtn', title: 'Inks: C, M, Y, K plates, total ink, gamut (I)', text: '◧ Inks', onclick: () => this.toggleInks() }),
       this.boxBtn = el('button', { class: 'v-btn v-boxbtn', title: 'Trim and bleed boxes of the PDF page', text: '▭ Boxes', onclick: () => this.toggleBoxes() }),
       this.litBtn = el('button', { class: 'v-btn v-litbtn', title: 'Lit preview with the companion maps (L)', text: '☀ Lit', onclick: () => this.toggleLit() }),
+      this.hdrBtn = el('button', { class: 'v-btn v-hdrbtn', title: 'HDR view: exposure, values under the mouse, false colour, panoramas (E)', text: '☼ HDR', onclick: () => this.toggleHdr() }),
       el('button', { class: 'v-btn v-blendbtn', title: 'What the materials are made of, and what this view shows of them', text: 'Materials', onclick: () => this.blendReport() }),
       el('button', { class: 'v-btn v-blendbtn v-render', title: 'A picture rendered by Blender (EEVEE): procedural materials, lights and world as in Blender. Right-click for Cycles.', text: '◐ Render', onclick: () => this.renderBlend('eevee') }),
       el('button', { class: 'v-btn v-back3d', title: 'Back to the 3D view (Esc)', text: '⟲ 3D', onclick: () => this.backTo3d() }),
@@ -87,6 +89,7 @@ export class Viewer {
     this.mv?.clear();
     this.setLit(false, true);
     this.setInks(false);
+    this.setHdr(false, true);
     this.setLoading(null);
     if (this.video) { this.video.pause(); this.video.removeAttribute('src'); this.video.load(); }
     this.isVideo = false;
@@ -124,6 +127,7 @@ export class Viewer {
     this.showSound(AUDIO.has(ext) ? it.ids[i] : null);
     this.findMaps(!this.is3d && !isVideo && !AUDIO.has(ext) ? it.ids[i] : null);
     this.findPrint(!this.is3d && !isVideo && !AUDIO.has(ext) ? it.ids[i] : null);
+    this.findHdr((ext === 'exr' || ext === 'hdr') && it.v[i] !== 'e' ? it.ids[i] : null);
     this.findPages(['pdf', 'ai', 'tif', 'tiff', 'psd', 'psb', 'exr'].includes(ext) && it.v[i] !== 'e' ? it.ids[i] : null);
     if (this.w && this.h) this.fitView();
     this.title.textContent = it.n[i];
@@ -217,6 +221,7 @@ export class Viewer {
     this.img.src = n === 0 ? thumbUrl(this.items, this.i, 1600) : `/api/items/${p.id}/page/${n}?s=1600`;
     this.fitView();
     this.paintPage();
+    if (this.hdrOn && this.hdrFor === p.id) this.setHdr(true, true);   // the HDR view follows the EXR pass
     this.info.textContent = this.info.textContent.replace(/^([^·]+· )(\d+×\d+ · )?/, `$1${this.w}×${this.h} · `);
     fetch(`/api/items/${p.id}/page/${n}/info`).then((r) => r.json()).then((pi) => {
       if (!this.isOpen || this.pdf !== p || this.page !== n) return;
@@ -244,12 +249,51 @@ export class Viewer {
     }, 250);
   }
 
+  /** OpenEXR and Radiance HDR: the ☼ HDR button and the float view (hdrview.js). */
+  findHdr(id) {
+    this.hdrFor = id;
+    this.root.classList.toggle('has-hdr', id != null);
+    if (id == null) { this.setHdr(false, true); return; }
+    if (prefs.get('viewer.hdr', false)) this.setHdr(true, true);
+    else if (this.hdrOn) this.setHdr(false, true);
+  }
+
+  toggleHdr() {
+    if (this.hdrFor == null) { this.app.toast('HDR view: for OpenEXR and Radiance HDR pictures'); return; }
+    this.setHdr(!this.hdrOn);
+    prefs.set('viewer.hdr', this.hdrOn);
+  }
+
+  setHdr(on, keep = false) {
+    if (on && !this.hdr) {
+      this.hdr = new HdrView(this.stage, this);
+      if (!this.hdr.ok) { this.app.toast('HDR view: this browser has no WebGL 2'); this.hdr = null; return; }
+      this.hdrBox = this.hdr.controls();
+      this.root.append(this.hdrBox);
+    }
+    if (on && this.inksOn) this.setInks(false);
+    if (on && this.litOn) this.setLit(false);
+    this.hdrOn = !!on;
+    this.root.classList.toggle('hdr-on', this.hdrOn);
+    this.hdrBtn.classList.toggle('on', this.hdrOn);
+    if (!this.hdr) return;
+    this.hdr.on = this.hdrOn;
+    if (!this.hdrOn) { this.hdr.setPano(false, true); this.root.classList.remove('hdr-pano'); return; }
+    const id = this.hdrFor, page = this.pdf?.id === id ? this.page : 0;
+    if (this.hdr.id !== id || this.hdr.page !== page) {
+      this.hdr.onChange();
+      this.hdr.load(id, page).catch((e) => { this.app.toast(`HDR view: ${e.message}`, 5000); this.setHdr(false, keep); });
+    }
+    this.apply();
+  }
+
   toggleInks() {
     if (!this.inksOk) { this.app.toast('Inks: for CMYK pictures, or choose a CMYK proofing profile in ⚙ Settings'); return; }
     this.setInks(!this.inksOn);
   }
 
   setInks(on, keep = false) {
+    if (on && this.hdrOn) this.setHdr(false);
     if (on && !this.ink) {
       this.ink = new InkView(this.stage, this);
       this.inkBox = this.ink.controls();
@@ -297,6 +341,7 @@ export class Viewer {
   setLit(on, quiet = false) {
     if (on && !this.maps2d) on = false;
     if (on && this.inksOn) this.setInks(false);
+    if (on && this.hdrOn) this.setHdr(false);
     if (on && !this.lit) {
       this.lit = new Lit2D(this.stage, this);
       this.litBox = this.lit.controls();
@@ -461,7 +506,8 @@ export class Viewer {
     im.style.width = `${this.w}px`;
     im.style.height = `${this.h}px`;
     im.style.transform = `translate(${this.tx}px,${this.ty}px) scale(${this.s})`;
-    for (const node of [this.lit && this.litOn && this.lit.canvas, this.ink && this.inksOn && this.ink.canvas, this.boxes?.root]) {
+    for (const node of [this.lit && this.litOn && this.lit.canvas, this.ink && this.inksOn && this.ink.canvas, this.boxes?.root,
+      this.hdr && this.hdrOn && !this.hdr.pano && this.hdr.canvas]) {
       if (!node) continue;
       const c = node.style;
       c.width = im.style.width; c.height = im.style.height; c.transform = im.style.transform;
@@ -694,6 +740,7 @@ export class Viewer {
     if ((k === 'm' || k === 'M') && this.is3d && this.mv?.n) { this.app.toast(`Matcap: ${this.mv.nextMatcap()}`); return true; }
     if ((k === 'l' || k === 'L') && !this.is3d && !this.isVideo && !this.isSound) { this.toggleLit(); return true; }
     if ((k === 'i' || k === 'I') && !this.is3d && !this.isVideo && !this.isSound) { this.toggleInks(); return true; }
+    if ((k === 'e' || k === 'E') && !this.is3d && !this.isVideo && !this.isSound) { this.toggleHdr(); return true; }
     if (k === 'n' || k === 'N') { this.togglePixel(); return true; }
     const dk = e.ctrlKey || e.metaKey || e.altKey ? null : digitKey(e);
     if (k === '0' || dk === 0) { if (this.is3d) this.mv?.reset(); else this.fitView(); return true; }   // (0 is "fit" here; Q repeats the last tag)

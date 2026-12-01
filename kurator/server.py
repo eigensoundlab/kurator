@@ -1064,6 +1064,21 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
         except pdfpages.PageError as e:
             raise HTTPException(404 if "no such page" in str(e) else 415, str(e)) from None
 
+    @app.get("/api/items/{item_id}/hdr")
+    def item_hdr(item_id: int, page: int = Query(0, ge=0, le=4096), s: int = Query(2048, ge=64, le=8192)):
+        """An EXR pass or a Radiance HDR as half floats for the viewer's HDR view (see hdrdata.pack)."""
+        from . import hdrdata
+        row = db.cat.execute("SELECT path FROM files WHERE id = ?", (item_id,)).fetchone()
+        if not row or os.path.splitext(row[0])[1].lower() not in (".exr", ".hdr"):
+            raise HTTPException(404)
+        if not os.path.isfile(row[0]):
+            raise HTTPException(404, "file is missing on disk")
+        try:
+            body = hdrdata.pack(row[0], page, s)
+        except hdrdata.HdrDataError as e:
+            raise HTTPException(404 if "no such" in str(e) else 415, str(e)) from None
+        return Response(body, media_type="application/octet-stream", headers={"Cache-Control": "private, no-cache"})
+
     # -- Photoshop layers (psdfile.py) -----------------------------------------------
     def _psd_path(item_id: int) -> str:
         row = db.cat.execute("SELECT path FROM files WHERE id = ?", (item_id,)).fetchone()

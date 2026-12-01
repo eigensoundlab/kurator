@@ -174,18 +174,49 @@ def read_exr(data: bytes, target: int | None = None) -> tuple[dict[str, np.ndarr
                 continue
             ndata = bh * sum(s * bw for s in sizes)
             put(unpack(data[off + 20:off + 20 + n], ndata), ty * th, bh, tx * tw, bw)
-    else:
+    else:                                             # scanlines: all lines first, then one slice per channel
         per = _LINES[comp]
         nchunks = -(-h // per)
         offsets = struct.unpack_from(f"<{nchunks}Q", data, pos)
+        line = sum(s * w for s in sizes)
+        blocks, ys = [], []
+        zipped: dict[int, list[tuple[int, bytes]]] = {}       # ZIP / ZIPS: the predictor undone for many chunks at once
         for off in offsets:
             y, n = struct.unpack_from("<ii", data, off)
             by = y - y0
             nl = min(per, h - by)
-            if nl <= 0 or not any((by + k) % step == 0 for k in range(nl)):
+            if nl <= 0 or by < 0 or not any((by + k) % step == 0 for k in range(nl)):
                 continue
-            ndata = nl * sum(s * w for s in sizes)
-            put(unpack(data[off + 8:off + 8 + n], ndata), by, nl, 0, w)
+            ndata = nl * line
+            chunk = data[off + 8:off + 8 + n]
+            if comp in (2, 3) and len(chunk) != ndata:
+                zipped.setdefault(ndata, []).append((len(blocks), zlib.decompress(chunk)))
+                blocks.append(None)
+            else:
+                blocks.append(unpack(chunk, ndata))
+            ys.extend(range(by, by + nl))
+        for ndata, group in zipped.items():
+            if any(len(raw) != ndata for _, raw in group):
+                raise HDRError("damaged OpenEXR data")
+            t = np.frombuffer(b"".join(raw for _, raw in group), np.uint8).reshape(len(group), ndata).astype(np.int16)
+            t[:, 1:] -= 128
+            t = (np.cumsum(t, axis=1) & 255).astype(np.uint8)
+            half = (ndata + 1) // 2
+            o = np.empty_like(t)
+            o[:, 0::2] = t[:, :half]
+            o[:, 1::2] = t[:, half:]
+            for (k, _), row in zip(group, o):
+                blocks[k] = row.tobytes()
+        if blocks:
+            big = np.frombuffer(b"".join(blocks), np.uint8).reshape(len(ys), line)
+            ys = np.asarray(ys)
+            rows = (ys % step == 0) & (ys < h)
+            big, ys = big[rows], ys[rows] // step
+            o = 0
+            for (name, ptype, _, _), sz in zip(chans, sizes):
+                a = np.ascontiguousarray(big[:, o:o + sz * w]).view(_TYPES[ptype][0]).astype(np.float32)
+                out[name][ys] = a[:, ::step][:, :out[name].shape[1]]
+                o += sz * w
     facts["size"] = (w, h)
     return out, facts
 
