@@ -225,15 +225,44 @@ export class Projects {
     return d;
   }
 
+  /** A folder in a project or out of it again (a live source: new files in it join by themselves). */
+  async toggleFolder(id, path) {
+    await this.refresh();
+    const p = this.list.find((x) => x.id === id);
+    if (!p) return;
+    const same = (s) => s.kind === 'folder' && s.ref.replace(/[\\/]+$/, '').toLowerCase() === path.replace(/[\\/]+$/, '').toLowerCase();
+    const had = p.sources.some(same);
+    const sources = p.sources.filter((s) => !same(s)).map((s) => ({ kind: s.kind, ref: s.ref }));
+    if (!had) sources.push({ kind: 'folder', ref: path });
+    try { await api.setProjectSources(id, sources); } catch (e) { this.app.toast(e.message); return; }
+    const name = path.split(/[\\/]/).filter(Boolean).pop() || path;
+    this.app.toast(had ? `${name} is no longer part of ${p.name}` : `${name} is part of ${p.name} now - files added to it later join by themselves`, 4500);
+    await this.refresh();
+    this.app.tags.refreshSoon();
+    if (this.active === id) this.app.reload();
+  }
+
+  /** Whether a folder is one of the project's live sources. */
+  hasFolder(p, path) {
+    return p.sources.some((s) => s.kind === 'folder' && s.ref.replace(/[\\/]+$/, '').toLowerCase() === path.replace(/[\\/]+$/, '').toLowerCase());
+  }
+
+  /** The project's folder that takes this one in (itself, or a folder above it - with subfolders), or null. */
+  coveringFolder(p, path) {
+    const norm = (x) => x.replace(/[\\/]+$/, '').toLowerCase();
+    const me = norm(path);
+    return p.sources.find((s) => s.kind === 'folder' && (norm(s.ref) === me || me.startsWith(norm(s.ref) + '/') || me.startsWith(norm(s.ref) + '\\')))?.ref || null;
+  }
+
   /** New project, or edit one: name, colour, and live sources (tags, folders, other projects). */
-  async edit(id) {
+  async edit(id, { sources: start = [] } = {}) {
     const app = this.app;
     await this.refresh();
     const p = id ? this.list.find((x) => x.id === id) : null;
     const tag = id ? app.tags.byId.get(id) : null;
     const name = el('input', { type: 'text', value: p?.name || '', placeholder: 'e.g. Game A', spellcheck: 'false' });
     const color = el('input', { type: 'color', value: p?.color || '#0090ff' });
-    let sources = (p?.sources || []).map((s) => ({ kind: s.kind, ref: s.ref, label: s.label, count: s.count }));
+    let sources = (p?.sources || start).map((s) => ({ kind: s.kind, ref: s.ref, label: s.label, count: s.count }));
     const list = el('div', { class: 'srclist' });
     const msg = el('div');
     const label = (s) => s.kind === 'folder' ? s.ref : (app.tags.byId.get(+s.ref)?.name || s.label || '?');

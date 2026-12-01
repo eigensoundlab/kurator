@@ -32,6 +32,13 @@ Full release notes for each version are in [`docs/releases`](docs/releases).
   runs sandboxed (`-dSAFER`), in a separate process with time and memory limits.
 - **Photoshop files with spot colour channels** no longer show the first spot channel as
   transparency in their previews; multichannel files get a preview.
+- **Folders:** right-click a folder → *Tag the files in it…* or *Part of a project* (live: later
+  files join too), or drag the folder from the sidebar or the path bar onto a tag or a project.
+- **Drive names** in Browse and the folder picker: *S980Pro2Tb (G:)*, *Local disk (C:)*, network
+  shares.
+- **Restart notice:** a Kurator whose files were updated while it kept running (update.bat, git
+  pull) says *⟳ Restart Kurator for 0.x* in the status bar. In desktop app 0.19.0, which can't
+  update Kurator itself, the update dialog explains the steps instead of offering *Update now*.
 - **Cite Kurator:** the DOI badge and doi:10.5281/zenodo.24717200 in the README and CITATION.cff.
 
 ## 0.20.0 – Research and archives, TIFF and Photoshop layers, recording sessions from a phone

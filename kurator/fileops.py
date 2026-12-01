@@ -650,16 +650,72 @@ def places() -> dict:
                 drives = []
         else:
             drives = [f"{c}:\\" for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ" if os.path.exists(f"{c}:\\")]
-    else:
-        drives = ["/"]
-        for base in ("/Volumes", "/media", "/mnt"):
-            if os.path.isdir(base):
-                try:
-                    drives += [os.path.join(base, d) for d in sorted(os.listdir(base))
-                               if os.path.isdir(os.path.join(base, d))]
-                except OSError:
-                    pass
-    return {"places": named, "drives": [{"name": d, "path": d} for d in drives]}
+        names = drive_names(drives)
+        return {"places": named, "drives": [{"name": names.get(d, d), "path": d} for d in drives]}
+    drives = ["/"]
+    for base in ("/Volumes", "/media", "/mnt"):
+        if os.path.isdir(base):
+            try:
+                drives += [os.path.join(base, d) for d in sorted(os.listdir(base))
+                           if os.path.isdir(os.path.join(base, d))]
+            except OSError:
+                pass
+    return {"places": named, "drives": [{"name": os.path.basename(d) or d, "path": d} for d in drives]}
+
+
+_drive_cache: dict = {}
+DRIVE_KINDS = {2: "USB drive", 3: "Local disk", 4: "Network drive", 5: "CD/DVD drive", 6: "RAM disk"}
+
+
+def drive_label(kind: int, label: str, letter: str, remote: str = "") -> str:
+    """As Explorer shows it: 'S980Pro2Tb (G:)'; 'share (\\\\server) (Z:)' for a network drive; the kind
+    of drive when it has no label: 'Local disk (C:)'."""
+    if label:
+        return f"{label} ({letter})"
+    if remote.startswith("\\\\") and remote.count("\\") >= 3:
+        server, share = remote[2:].split("\\", 1)
+        return f"{share} (\\\\{server}) ({letter})"
+    return f"{DRIVE_KINDS.get(kind, 'Drive')} ({letter})"
+
+
+def drive_names(drives: list[str], timeout: float = 1.5) -> dict[str, str]:
+    """Windows: each drive's name (its label, or what kind of drive it is). Asked in parallel, at most
+    `timeout` seconds in all - a sleeping network drive keeps its letter; remembered for a minute."""
+    key = tuple(drives)
+    hit = _drive_cache.get(key)
+    if hit and time.time() - hit[0] < 60:
+        return hit[1]
+    import ctypes
+    from concurrent.futures import ThreadPoolExecutor, wait
+
+    def one(d: str) -> str:
+        k32 = ctypes.windll.kernel32
+        old = ctypes.c_uint()
+        k32.SetThreadErrorMode(0x0001, ctypes.byref(old))     # no "insert a disk" box for an empty drive
+        letter = d.rstrip("\\")
+        kind = k32.GetDriveTypeW(ctypes.c_wchar_p(d))
+        buf = ctypes.create_unicode_buffer(261)
+        label = buf.value if k32.GetVolumeInformationW(ctypes.c_wchar_p(d), buf, 261, None, None, None, None, 0) else ""
+        remote = ""
+        if kind == 4:
+            rb = ctypes.create_unicode_buffer(1024)
+            n = ctypes.c_ulong(1024)
+            if ctypes.windll.mpr.WNetGetConnectionW(ctypes.c_wchar_p(letter), rb, ctypes.byref(n)) == 0:
+                remote = rb.value
+        return drive_label(kind, label, letter, remote)
+
+    pool = ThreadPoolExecutor(max_workers=min(8, max(1, len(drives))))
+    futs = {pool.submit(one, d): d for d in drives}
+    done, _ = wait(futs, timeout=timeout)
+    pool.shutdown(wait=False, cancel_futures=True)
+    out = {}
+    for f in done:
+        try:
+            out[futs[f]] = f.result()
+        except Exception:  # noqa: BLE001 - no name: the letter
+            pass
+    _drive_cache[key] = (time.time(), out)
+    return out
 
 
 def list_dir(path: str, limit: int = 5000) -> dict:

@@ -79,8 +79,8 @@ export function pickFolder(app, { start = '', title = 'Choose a folder', use = '
       let rec = { recent: [], pins: [] }, places = { places: [], drives: [] };
       try { [rec, places] = await Promise.all([api.recentFolders(), api.places()]); } catch { /* offline */ }
       const head = (t) => el('div', { class: 'fp-head', text: t });
-      const row = (p, icon, extraBtns = []) => el('div', { class: 'node', title: p, onclick: () => go(p) },
-        el('span', { class: 'tw', text: icon }), el('span', { class: 'nm fit', text: base(p) }), ...extraBtns);
+      const row = (p, icon, extraBtns = [], label = null) => el('div', { class: 'node', title: p, onclick: () => go(p) },
+        el('span', { class: 'tw', text: icon }), el('span', { class: 'nm fit', text: label || base(p) }), ...extraBtns);
       const pinned = new Set(app.sidebar.pins);
       setKids(side,
         rec.recent.length ? head('Recent') : null,
@@ -92,7 +92,7 @@ export function pickFolder(app, { start = '', title = 'Choose a folder', use = '
         app.sidebar.pins.map((p) => row(p, '★')),
         head('Places'),
         places.places.map((p) => row(p.path, '⌂')),
-        places.drives.map((p) => row(p.path, '▣')));
+        places.drives.map((p) => row(p.path, '▣', [], p.name)));
     };
 
     pathIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (pathIn.value.trim()) go(pathIn.value.trim()); } });

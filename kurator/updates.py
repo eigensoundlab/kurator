@@ -37,6 +37,28 @@ def _fetch(timeout: float = 6) -> dict:
             "published": data.get("published_at")}
 
 
+_disk: dict = {}
+
+
+def on_disk() -> str | None:
+    """The version in Kurator's files when it isn't the one running: updated (update.bat, git pull)
+    while this Kurator kept running - it needs a restart."""
+    p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "__init__.py")
+    try:
+        mt = os.stat(p).st_mtime_ns
+    except OSError:
+        return None
+    if _disk.get("mtime") != mt:
+        try:
+            with open(p, encoding="utf-8") as f:
+                m = re.search(r"""__version__\s*=\s*["']([^"']+)["']""", f.read())
+        except OSError:
+            m = None
+        _disk.update(mtime=mt, version=m.group(1) if m else None)
+    v = _disk.get("version")
+    return v if v and v != __version__ else None
+
+
 def install_kind() -> dict:
     """How this Kurator gets updated: a git clone (update.bat / update.sh pulls the new code) or not."""
     home = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

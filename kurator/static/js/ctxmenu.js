@@ -224,11 +224,27 @@ function folderItems(app, path) {
     { label: `Move ${here} here`, disabled: !n || !!ro, run: async () => { try { app.onMoved(await api.move({ ids: sel, dest: path })); } catch (e) { app.toast(e.message); } } },
     ...(inLib && !ro ? [{ label: 'New sounds in SFX Workbench…', run: () => sendToSfx(app, [], { dest: path }) }] : []),
     ...(inLib ? [{ label: 'Verify checksums in this folder', run: () => app.checksumDialog('verify', { folder: path }) }] : []),
+    ...(inLib ? ['-', { label: 'Tag the files in it…', run: () => app.tagFolder(path) }, { label: 'Part of a project', items: folderProjects(app, path) }] : []),
     '-',
     ...(isRoot ? [{ label: 'Read-only (archive)', checked: !!ro, run: () => setReadOnly(app, path, !ro) }]
       : ro ? [{ label: `Read-only (set on ${ro.path})`, checked: true, disabled: true }] : []),
     isRoot ? { label: 'Remove from library…', run: () => app.sidebar.removeRoot(path) }
       : inLib ? { label: 'In the library', disabled: true } : { label: 'Add to library', run: () => app.sidebar.addRoot(path) },
+  ];
+}
+
+/** The projects a folder can be part of (live: files added to it later join too), and a new one. */
+function folderProjects(app, path) {
+  const list = app.projects.list.filter((p) => !p.name.includes('/') && !p.archived);
+  return [
+    ...list.map((p) => {
+      const via = app.projects.coveringFolder(p, path);
+      return via && !app.projects.hasFolder(p, path)
+        ? { label: `${p.name} (through ${via.split(/[\\/]/).filter(Boolean).pop()})`, checked: true, disabled: true }
+        : { label: p.name, checked: !!via, run: () => app.projects.toggleFolder(p.id, path) };
+    }),
+    ...(list.length ? ['-'] : []),
+    { label: 'New project with this folder…', run: () => app.projects.edit(null, { sources: [{ kind: 'folder', ref: path }] }) },
   ];
 }
 

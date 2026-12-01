@@ -107,6 +107,7 @@ class App {
     this.buildHelp();
     this.bindGridPointer();
     this.bindKeys();
+    this.bindFolderDrag();
     installDrop(this);   // files dropped from Explorer / Finder
     installErrorLog();          // errors in the page go to Kurator's log as well
     installContextMenu(this);   // right-click: thumbnails, folders, tags, the grid
@@ -187,6 +188,11 @@ class App {
     try { st = await api.state(); } catch { this.setOffline(true); return; }
     this.setOffline(false);
     this.state = st;
+    if (this.stRestart) {          // its files were updated while it kept running
+      this.stRestart.style.display = st.on_disk ? '' : 'none';
+      this.stRestart.textContent = st.on_disk ? `⟳ Restart Kurator for ${st.on_disk}` : '';
+      this.stRestart.title = st.on_disk ? `Kurator ${st.on_disk} is installed, but this one is still ${st.version}: close Kurator (or the desktop app) and start it again` : '';
+    }
     if (st.types) {
       this.typeFilter.setTypes(st.types);
       VIEWABLE.clear(); for (const e of st.types.viewable) VIEWABLE.add(e);
@@ -1174,6 +1180,86 @@ class App {
     st.ghost.style.transform = `translate(${e.clientX + 14}px, ${e.clientY + 10}px)`;
   }
 
+  /** Every file in a folder (with its subfolders) - for tagging the folder. */
+  async folderIds(path) {
+    try { return (await api.items({ folder: path, recursive: true })).ids || []; } catch (e) { this.toast(e.message); return null; }
+  }
+
+  /** Folder → "Tag the files in it…": the tag dialog for all of them (Ctrl+Z takes it back). */
+  async tagFolder(path) {
+    const ids = await this.folderIds(path);
+    if (ids == null) return;
+    if (!ids.length) { this.toast('No files Kurator knows in this folder'); return; }
+    this.tags.quickTag(ids);
+  }
+
+  /** A folder dragged from the sidebar or the path bar onto a project (it becomes part of it, live)
+   * or onto a tag (its files get it, once). */
+  bindFolderDrag() {
+    let st = null;
+    const end = (s) => {
+      s?.ghost?.remove();
+      s?.target?.classList.remove('droptarget');
+      document.body.classList.remove('dragging-items', 'dragging-folder');
+    };
+    document.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      const node = e.target.closest?.('#sidebar [data-folder], #pathbar [data-folder]');
+      if (!node || e.target.closest('.tw, .pin, .rm')) { st = null; return; }
+      st = { path: node.dataset.folder, x: e.clientX, y: e.clientY, dragging: false };
+    }, true);
+    document.addEventListener('pointermove', (e) => {
+      if (!st) return;
+      if (!st.dragging) {
+        if (Math.abs(e.clientX - st.x) + Math.abs(e.clientY - st.y) < 8) return;
+        st.dragging = true;
+        st.name = st.path.split(/[\\/]/).filter(Boolean).pop() || st.path;
+        st.ghost = el('div', { class: 'dragghost' });
+        document.body.append(st.ghost);
+        document.body.classList.add('dragging-items', 'dragging-folder');
+      }
+      e.preventDefault();
+      const under = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-tag-id]');
+      if (st.target !== under) { st.target?.classList.remove('droptarget'); st.target = under; under?.classList.add('droptarget'); }
+      const t = under && this.tags.byId.get(+under.dataset.tagId);
+      const project = t && t.facet === 'project' && !t.name.includes('/');
+      st.ghost.textContent = !t ? `📁 ${st.name} · drop on a project or a tag`
+        : project ? `📁 ${st.name} → part of ${t.name}` : `📁 ${st.name}: tag its files ${t.name}`;
+      st.ghost.style.transform = `translate(${e.clientX + 14}px, ${e.clientY + 10}px)`;
+    });
+    document.addEventListener('pointerup', () => {
+      const s = st;
+      st = null;
+      if (!s?.dragging) return;
+      const id = s.target ? +s.target.dataset.tagId : null;
+      end(s);
+      const eat = (ev) => { ev.stopPropagation(); ev.preventDefault(); };      // the drop is not a click on the folder
+      document.addEventListener('click', eat, { capture: true, once: true });
+      setTimeout(() => document.removeEventListener('click', eat, true), 60);
+      if (id) this.dropFolder(s.path, id);
+    });
+    document.addEventListener('pointercancel', () => { const s = st; st = null; end(s); });
+  }
+
+  async dropFolder(path, tagId) {
+    const t = this.tags.byId.get(tagId);
+    if (!t) return;
+    if (t.facet === 'project' && !t.name.includes('/')) {
+      const p = this.projects.list.find((x) => x.id === tagId);
+      const via = p && this.projects.coveringFolder(p, path);
+      if (via) {
+        this.toast(this.projects.hasFolder(p, path) ? `Already part of ${t.name} (right-click the folder to take it out)`
+          : `Already part of ${t.name} through ${via.split(/[\\/]/).filter(Boolean).pop()}`, 4000);
+        return;
+      }
+      await this.projects.toggleFolder(tagId, path);
+      return;
+    }
+    const ids = await this.folderIds(path);
+    if (!ids?.length) { if (ids) this.toast('No files Kurator knows in this folder'); return; }
+    this.applyTag(tagId, { op: 'add', targets: ids });
+  }
+
   dragDrop(st) {
     st.ghost?.remove();
     st.target?.classList.remove('droptarget');
@@ -1370,11 +1456,12 @@ class App {
     this.stJob = el('span', { class: 'st-job', title: 'Open Backup', onclick: () => openBackupDialog(this) });
     this.stDue = el('button', { class: 'btn small st-due', style: { display: 'none' }, onclick: () => openBackupDialog(this) });
     this.stUpdate = el('button', { class: 'btn small st-update', style: { display: 'none' }, onclick: () => openUpdateDialog(this) });
+    this.stRestart = el('span', { class: 'st-restart', style: { display: 'none' } });
     this.autoPlayBtn = el('button', { class: 'btn small', title: 'Play sounds when you click them or move onto them with the arrow keys (P)',
       onclick: () => this.setAutoPlay(!this.autoPlay) });
     this.showSelBtn = el('button', { class: 'btn small', text: 'Show only selected', title: 'Temporarily show only the selected items',
       onclick: () => { this.showSel = !this.showSel; this.showSelBtn.classList.toggle('on', this.showSel); this.applyView({ keepScroll: false }); } });
-    bar.append(this.stCount, this.stScan, this.stJob, this.stDue, this.stUpdate, el('div', { class: 'spacer' }), this.autoPlayBtn, this.stSel,
+    bar.append(this.stCount, this.stScan, this.stJob, this.stDue, this.stUpdate, this.stRestart, el('div', { class: 'spacer' }), this.autoPlayBtn, this.stSel,
       el('button', { class: 'btn small', text: 'All', title: 'Select all (Ctrl+A)', onclick: () => this.selectAll() }),
       el('button', { class: 'btn small', text: 'Invert', title: 'Invert selection (Ctrl+I)', onclick: () => this.invertSelection() }),
       el('button', { class: 'btn small', text: 'Clear', title: 'Clear selection (Esc)', onclick: () => this.clearSelection() }),

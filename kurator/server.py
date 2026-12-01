@@ -21,7 +21,7 @@ from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import GZipMiddleware
 
-from . import __version__, apps, assets, backup, dates, fileops, inventory, psdfile, readonly, playhead_index, plans, projects, rclone, rules, sessions, sfxlink, tags, xmp
+from . import __version__, apps, assets, backup, dates, fileops, inventory, psdfile, readonly, playhead_index, plans, projects, rclone, rules, sessions, sfxlink, tags, updates, xmp
 from . import similar as similar_mod
 from .sheets import SheetError
 from . import stacks as stacks_mod
@@ -341,6 +341,7 @@ def create_app(db: Database, scanner: Scanner, port: int, watcher=None, ai=None)
             "sep": os.sep,
             "proof_profile": bool(db.get_setting("proof_profile", None)),
             "ghostscript": _gs_ok(),
+            "on_disk": updates.on_disk(),          # newer files than this running Kurator: restart it
             "backup_due": backup.due(db),
             "sfx": sfxlink.inbox(),
             "sessions": sessions.inbox(),

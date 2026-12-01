@@ -351,6 +351,8 @@ body.offline #offline { display: block; }
   padding: 3px 9px; border-radius: 10px; box-shadow: 0 3px 12px rgba(0,0,0,.4); white-space: nowrap; }
 .droptarget { outline: 2px solid var(--accent); outline-offset: -2px; background: color-mix(in srgb, var(--accent) 22%, transparent) !important; }
 body.dragging-items, body.dragging-items * { cursor: copy !important; }
+.st-restart { color: var(--warn); font-size: 12px; white-space: nowrap; }
+#sidebar [data-folder], #pathbar [data-folder] { user-select: none; -webkit-user-select: none; }
 /* sounds: ▶ on the waveform, highlighted while playing */
 .cell .play { display: none; position: absolute; left: 8px; top: 8px; width: 28px; height: 28px; border-radius: 50%; border: 0;
   background: #000b; color: #fff; font-size: 12px; line-height: 28px; text-align: center; cursor: pointer; z-index: 2; padding: 0; }

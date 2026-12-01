@@ -150,6 +150,8 @@ removes it from the catalog.
   *Open…* with the field empty to click through your folders) without adding it to the library. Only that folder's files are catalogued, and it is forgotten after 14 days unused.
   **+ Add to library** in the path bar indexes it with all subfolders, reusing work already done.
 - **Pinned folders**: ☆ on any folder (library or not) puts it at the top of the sidebar.
+- **Drives by name:** *Browse* and the folder picker show a drive's label, as Explorer does -
+  *S980Pro2Tb (G:)*, *Local disk (C:)*, a network share as *art (\\nas) (Z:)*.
 - **Animated GIF / WebP / APNG** play in the viewer, in the side panel, and on hover in the grid
   (toggle with *▶ Hover*). There are no licence issues: the GIF patents expired in 2004 and WebP is
   BSD-licensed.
@@ -715,6 +717,10 @@ chip per filter (× removes it, *Clear filters* removes all but the project).
 - On keyboards that type letters on the number row (Czech, Slovak…) the number keys work without
   Shift.
 - **T** opens a quick dialog to tag with any name; new names are created as tags.
+- **Whole folders:** right-click a folder → *Tag the files in it…* (with its subfolders; Ctrl+Z
+  takes it back), or drag the folder from the sidebar or the path bar onto a tag. Onto a
+  **project**, or with *Part of a project*, the folder becomes part of the project **live**: files
+  added to it later join by themselves (right-click again to take it out).
 - **Tag bar** above the status bar: click a tag to apply it. Each chip shows whether *all*, *some* or
   *none* of the selection has the tag.
 - **Untagged** in the sidebar lists what's left to sort. Images you tag there are dimmed instead of
